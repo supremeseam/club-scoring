@@ -349,3 +349,18 @@ def test_standings_pdf(seeded):
     sid = Series.objects.get(name="Island Series").id
     text = pdf_text(Client().get(f"/api/series/{sid}/standings.pdf").content)
     assert "Island Series" in text and "Overall" in text
+
+
+def test_entrants_are_public_even_before_the_race_is_sailed(seeded):
+    c = Client()
+    race = Race.objects.filter(status="scheduled").exclude(series__status="draft").first()
+    if race is None:
+        race = Race.objects.filter(status="sailed").first()
+        Race.objects.filter(pk=race.pk).update(status="scheduled")
+    assert c.get(f"/api/races/{race.id}/results").status_code == 404      # nothing to show until sailed
+    r = c.get(f"/api/races/{race.id}/entrants")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["entered"] == sum(len(f["boats"]) for f in body["fleets"])
+    assert body["entered"] > 0
+    assert set(body["fleets"][0]["boats"][0]) == {"id", "name", "sail_number", "design", "skipper", "home_club"}

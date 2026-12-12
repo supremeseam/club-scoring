@@ -24,7 +24,7 @@ from accounts.models import AccountProfile, account_role, must_change_password
 from accounts.security import account_locked
 from boats.models import Boat
 from racing.models import Race, Series
-from racing.services import race_results, series_standings
+from racing.services import race_entrants, race_results, series_standings
 from results.csv_export import race_csv, standings_csv
 from results.pdf import podium_pdf, standings_pdf
 
@@ -253,6 +253,14 @@ def _public_race(race_id: int) -> Race:
     return get_object_or_404(
         Race.objects.select_related("series").exclude(series__status=Series.Status.DRAFT)
         .exclude(status=Race.Status.SCHEDULED), pk=race_id)
+
+
+@api.get("/races/{race_id}/entrants", response=s.RaceEntrants, tags=["public"])
+def entrants(request, race_id: int):
+    """Who has entered a race, before or after it is sailed (the results page only exists once it has been sailed)."""
+    race = get_object_or_404(Race.objects.select_related("series").exclude(series__status=Series.Status.DRAFT),
+                             pk=race_id)
+    return race_entrants(race, public=True)
 
 
 @api.get("/races/{race_id}/results", response=s.RaceResults, tags=["public"])

@@ -67,7 +67,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Logout View */
+        /**
+         * Logout View
+         * @description End the session, whoever asks and whatever state it is in (signed out already is fine).
+         *
+         *     The server-side session is deleted, so the cookie is useless even if it is copied. The Clear-Site-Data header
+         *     also tells the browser to drop cookies, cached responses and stored data for this site, so nothing private is
+         *     left behind on a shared computer. (CSRF is still checked, so another site can't sign someone out.)
+         */
         post: operations["api_api_logout_view"];
         delete?: never;
         options?: never;
@@ -155,6 +162,26 @@ export interface paths {
         };
         /** Standings */
         get: operations["api_api_standings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/races/{race_id}/entrants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Entrants
+         * @description Who has entered a race, before or after it is sailed (the results page only exists once it has been sailed).
+         */
+        get: operations["api_api_entrants"];
         put?: never;
         post?: never;
         delete?: never;
@@ -454,7 +481,11 @@ export interface paths {
         /** Update Mark */
         put: operations["api_manage_update_mark"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete Mark
+         * @description Refused while any course uses the mark (remove it from those courses first).
+         */
+        delete: operations["api_manage_delete_mark"];
         options?: never;
         head?: never;
         patch?: never;
@@ -489,7 +520,11 @@ export interface paths {
         /** Update Course */
         put: operations["api_manage_update_course"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete Course
+         * @description Refused while any race has started on the course: deleting it would orphan those results.
+         */
+        delete: operations["api_manage_delete_course"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1584,6 +1619,39 @@ export interface components {
             total: number;
             /** Scores */
             scores: components["schemas"]["ScoreCell"][];
+        };
+        /** FleetEntrants */
+        FleetEntrants: {
+            /** Fleet Id */
+            fleet_id: number;
+            /** Fleet Name */
+            fleet_name: string;
+            /** Boats */
+            boats: components["schemas"]["PublicBoat"][];
+        };
+        /** RaceEntrants */
+        RaceEntrants: {
+            /** Race Id */
+            race_id: number;
+            /** Number */
+            number: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Status */
+            status: string;
+            /** Series Id */
+            series_id: number;
+            /** Series Name */
+            series_name: string;
+            /** Kind */
+            kind: string;
+            /** Entered */
+            entered: number;
+            /** Fleets */
+            fleets: components["schemas"]["FleetEntrants"][];
         };
         /** FleetResults */
         FleetResults: {
@@ -3054,6 +3122,28 @@ export interface operations {
             };
         };
     };
+    api_api_entrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                race_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RaceEntrants"];
+                };
+            };
+        };
+    };
     api_api_results: {
         parameters: {
             query?: never;
@@ -3556,6 +3646,26 @@ export interface operations {
             };
         };
     };
+    api_manage_delete_mark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     api_manage_courses: {
         parameters: {
             query?: never;
@@ -3623,6 +3733,26 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CourseOut"];
                 };
+            };
+        };
+    };
+    api_manage_delete_course: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

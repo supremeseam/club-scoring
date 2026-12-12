@@ -91,6 +91,24 @@ class ResultRow(Schema):
     note: str = ""
 
 
+class FleetEntrants(Schema):
+    fleet_id: int
+    fleet_name: str
+    boats: list[PublicBoat]
+
+
+class RaceEntrants(Schema):
+    race_id: int
+    number: int
+    date: date
+    status: str
+    series_id: int
+    series_name: str
+    kind: str
+    entered: int
+    fleets: list[FleetEntrants]
+
+
 class FleetResults(Schema):
     fleet_id: int
     fleet_name: str

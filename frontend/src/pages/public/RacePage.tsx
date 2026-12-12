@@ -9,6 +9,49 @@ import { fmtDate } from "../../lib/time";
 
 export default function RacePage() {
   const { id } = useParams();
+  const e = useGet<S["RaceEntrants"]>(`/races/${id}/entrants`);
+  return (
+    <Query q={e}>
+      {(ent) => (
+        <Stack>
+          {ent.status === "scheduled" ? <Entrants ent={ent} /> : <RaceResults id={id} />}
+          {ent.status !== "scheduled" && ent.entered > 0 && <Entrants ent={ent} compact />}
+        </Stack>
+      )}
+    </Query>
+  );
+}
+
+/** Who has entered, per fleet. For a race not yet sailed this is the whole page. */
+function Entrants({ ent, compact = false }: { ent: S["RaceEntrants"]; compact?: boolean }) {
+  const single = ent.kind === "single";
+  return (
+    <Stack gap="xs">
+      {!compact && (
+        <div>
+          <Title order={1}>{single ? ent.series_name : `Race ${ent.number}`}</Title>
+          {!single && <Anchor component={Link} to={`/series/${ent.series_id}`}>{ent.series_name}</Anchor>}
+          <Text size="sm">{fmtDate(ent.date)}</Text>
+        </div>
+      )}
+      <Title order={compact ? 3 : 2} className="section-title">Entered ({ent.entered})</Title>
+      {ent.entered === 0 && <Text c="dimmed">No boats have entered yet.</Text>}
+      {ent.fleets.map((f) => (
+        <Stack key={f.fleet_id} gap={2}>
+          <Text fw={700}>{f.fleet_name}</Text>
+          {f.boats.map((b) => (
+            <Text key={b.id} size="sm">
+              <b>{b.name}</b>{b.sail_number ? ` (${b.sail_number})` : ""}{b.design ? `, ${b.design}` : ""}{b.skipper ? ` · ${b.skipper}` : ""}
+            </Text>
+          ))}
+        </Stack>
+      ))}
+      {!compact && <Text size="xs" c="dimmed">Results will be posted here after the race.</Text>}
+    </Stack>
+  );
+}
+
+function RaceResults({ id }: { id: string | undefined }) {
   const q = useGet<S["RaceResults"]>(`/races/${id}/results`);
   return (
     <Query q={q}>

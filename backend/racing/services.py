@@ -348,6 +348,27 @@ def series_standings(series: Series, public: bool = False, keep_guests: bool = F
     return out
 
 
+def race_entrants(race: Race, public: bool = False) -> dict:
+    """Who has entered this race, per fleet, whether or not it has been sailed. With payments required, the public
+    list shows only boats that have paid (the same rule as the results)."""
+    series = race.series
+    paid_series, paid_race, _ = payment_sets(series)
+    by_fleet: dict[int, dict] = {}
+    for e in series.entries.select_related("boat", "fleet"):
+        if public and not is_eligible(series, race, e.boat, paid_series, paid_race):
+            continue
+        blk = by_fleet.setdefault(e.fleet_id, {"fleet_id": e.fleet_id, "fleet_name": e.fleet.name,
+                                               "order": (e.fleet.display_order, e.fleet.name), "boats": []})
+        blk["boats"].append(_boat(e.boat))
+    fleets = sorted(by_fleet.values(), key=lambda b: b["order"])
+    for b in fleets:
+        b.pop("order")
+        b["boats"].sort(key=lambda x: (x["name"] or "").lower())
+    return {"race_id": race.id, "number": race.number, "date": race.date, "status": race.status,
+            "series_id": series.id, "series_name": str(series), "kind": series.kind,
+            "entered": sum(len(b["boats"]) for b in fleets), "fleets": fleets}
+
+
 def race_results(race: Race, public: bool = False) -> dict:
     """Per-fleet results for one race, with points as scored in the series."""
     series = race.series

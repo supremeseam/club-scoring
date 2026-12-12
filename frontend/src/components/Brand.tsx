@@ -47,7 +47,6 @@ export function SiteFooter() {
       <Burgee height={22} />
       <span>{data?.club_name}</span>
       {data?.website && <Anchor href={data.website} size="sm" target="_blank" rel="noopener noreferrer">{data.website.replace(/^https?:\/\//, "")}</Anchor>}
-      <span style={{ marginLeft: "auto" }}>Open-source race scoring</span>
     </footer>
   );
 }

@@ -13,7 +13,8 @@ class AccountProfile(models.Model):
     # crew accounts can NEVER reach /api/manage/*: RoleAuth refuses anyone whose role is not "rc".
     role = models.CharField(max_length=8, default="rc", choices=[
         ("rc", "Race committee"), ("skipper", "Skipper (own boat's crew info only)"),
-        ("crew", "Crew (own sign-ups only)")])
+        ("crew", "Crew (own sign-ups only)"),
+        ("scorer", "Race scorer (results for existing races only)"), ("viewer", "Read-only")])
 
     def __str__(self):
         return f"{self.user} (must change: {self.must_change_password})"

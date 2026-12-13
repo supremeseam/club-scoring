@@ -1,3 +1,4 @@
+import { useAuth } from "../../auth";
 import { Anchor, Badge, Button, Card, Checkbox, Group, MultiSelect, NumberInput, Select, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -7,6 +8,7 @@ import { Query, toastError, toastOk } from "../../components/bits";
 import { fmtDate } from "../../lib/time";
 
 export default function RcHome() {
+  const { user } = useAuth();
   const series = useGet<S["SeriesEditor"][]>("/manage/series");
   const [sid, setSid] = useState<string | null>(null);
   return (
@@ -23,7 +25,7 @@ export default function RcHome() {
               onChange={setSid}
             />
             {sid && <Races seriesId={Number(sid)} />}
-            <SingleRace />
+            {user?.role === "rc" && <SingleRace />}
           </>
         )}
       </Query>

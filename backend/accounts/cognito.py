@@ -109,6 +109,10 @@ def verify_id_token(token: str) -> dict:
 def _role_for(user: User, groups: list) -> str:
     if set(groups) & set(settings.COGNITO_RC_GROUPS):
         return "rc"
+    if set(groups) & set(settings.COGNITO_SCORER_GROUPS):
+        return "scorer"
+    if set(groups) & set(settings.COGNITO_VIEWER_GROUPS):
+        return "viewer"
     return "skipper" if user.managed_boats.exists() else "crew"
 
 
@@ -144,6 +148,8 @@ def account_for(claims: dict) -> User | None:
     if profile.role != role or profile.must_change_password:
         profile.role, profile.must_change_password = role, False
         profile.save(update_fields=["role", "must_change_password"])
+    # also a viewer (in addition to a fuller role): adds the reading a scorer alone does not get
+    user.also_viewer = bool(set(groups) & set(settings.COGNITO_VIEWER_GROUPS))
     user.auth_profile = profile       # the signal that made a new user's default profile left a stale copy cached
     return user
 

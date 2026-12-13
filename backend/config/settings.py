@@ -54,6 +54,9 @@ if AUTH_MODE == "cognito" and not COGNITO_POOLS:
     raise ImproperlyConfigured("AUTH_MODE=cognito needs COGNITO_POOLS (userPoolId:appClientId)")
 # Cognito groups whose members are race committee. Everyone else signs in as crew, or skipper once boats are linked.
 COGNITO_RC_GROUPS = split_list(os.environ.get("COGNITO_RC_GROUPS", "admins"))
+# Narrower committee logins: "scorer" enters results for races that already exist, "viewer" can look but not change.
+COGNITO_SCORER_GROUPS = split_list(os.environ.get("COGNITO_SCORER_GROUPS", "race-scorer"))
+COGNITO_VIEWER_GROUPS = split_list(os.environ.get("COGNITO_VIEWER_GROUPS", "read-only"))
 # Where the browser sends a signed-out visitor (the club website's sign-in page), and the browser storage keys
 # (JSON {idToken, expiresAt}) under which that page keeps the sign-in tokens.
 COGNITO_SIGN_IN_URL = os.environ.get("COGNITO_SIGN_IN_URL", "")

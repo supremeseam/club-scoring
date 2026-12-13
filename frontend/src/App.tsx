@@ -1,11 +1,11 @@
-import { Anchor, AppShell, Badge, Button, Group, Menu, Text } from "@mantine/core";
+import { Alert, Anchor, AppShell, Badge, Button, Group, Menu, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { api, authSettings } from "./api/client";
 import { toastError } from "./components/bits";
 import { BASE } from "./lib/base";
 import { clearTokens } from "./lib/tokens";
-import { RequireEditor, RequireSignedIn, useAuth } from "./auth";
+import { COMMITTEE, RequireEditor, RequireSignedIn, useAuth } from "./auth";
 import { Burgee, SiteFooter, useSite } from "./components/Brand";
 import Boats from "./pages/manage/Boats";
 import CrewAdmin from "./pages/manage/CrewAdmin";
@@ -41,7 +41,8 @@ export default function App() {
   const { data: site } = useSite();
   const qc = useQueryClient();
   const { pathname } = useLocation();
-  const links = user?.role === "skipper" ? SKIPPER_LINKS : user?.role === "crew" ? CREW_LINKS
+  const mine = user?.manages_boats ? SKIPPER_LINKS : [];
+  const links = user?.role === "scorer" ? [...LINKS.slice(0, 1), ...mine] : user?.role === "skipper" ? SKIPPER_LINKS : user?.role === "crew" ? CREW_LINKS
     : user?.manages_boats ? [...LINKS, ...SKIPPER_LINKS] : LINKS;
   const cognito = site?.auth_mode === "cognito";
   const logout = async () => {
@@ -109,6 +110,12 @@ export default function App() {
         </Group>
       </AppShell.Header>
       <AppShell.Main>
+        {(user?.role === "viewer" || user?.role === "scorer") && (
+          <Alert color="blue" variant="light" mb="sm">
+            {user.role === "viewer" ? "Read-only access: you can look at everything, and changes are not saved."
+              : "Race scorer access: you can enter results for existing races. Races, boats and ratings cannot be changed."}
+          </Alert>
+        )}
         <div className={pathname === "/" ? undefined : "page"}>
           <Routes>
             <Route path="/" element={<SeriesList />} />
@@ -117,17 +124,17 @@ export default function App() {
             <Route path="/boats/:id" element={<BoatPage />} />
             <Route path="/login" element={<Login />} />
             <Route path="/change-password" element={<RequireSignedIn><ChangePassword /></RequireSignedIn>} />
-            <Route path="/rc" element={<RequireEditor><RcHome /></RequireEditor>} />
-            <Route path="/rc/races/:raceId" element={<RequireEditor><RcRace /></RequireEditor>} />
-            <Route path="/manage/boats" element={<RequireEditor><Boats /></RequireEditor>} />
-            <Route path="/manage/fleets" element={<RequireEditor><Fleets /></RequireEditor>} />
-            <Route path="/manage/courses" element={<RequireEditor><Courses /></RequireEditor>} />
-            <Route path="/manage/series" element={<RequireEditor><SeriesManage /></RequireEditor>} />
+            <Route path="/rc" element={<RequireEditor role={COMMITTEE}><RcHome /></RequireEditor>} />
+            <Route path="/rc/races/:raceId" element={<RequireEditor role={COMMITTEE}><RcRace /></RequireEditor>} />
+            <Route path="/manage/boats" element={<RequireEditor role={["rc", "viewer"]}><Boats /></RequireEditor>} />
+            <Route path="/manage/fleets" element={<RequireEditor role={["rc", "viewer"]}><Fleets /></RequireEditor>} />
+            <Route path="/manage/courses" element={<RequireEditor role={["rc", "viewer"]}><Courses /></RequireEditor>} />
+            <Route path="/manage/series" element={<RequireEditor role={["rc", "viewer"]}><SeriesManage /></RequireEditor>} />
             <Route path="/crew" element={<CrewBoard />} />
             <Route path="/crew/join" element={<CrewJoin />} />
             <Route path="/crew/my" element={<RequireEditor role="crew"><MySignups /></RequireEditor>} />
-            <Route path="/skipper" element={<RequireEditor role={["skipper", "rc"]}><SkipperHome /></RequireEditor>} />
-            <Route path="/manage/crew" element={<RequireEditor><CrewAdmin /></RequireEditor>} />
+            <Route path="/skipper" element={<RequireEditor role={["skipper", ...COMMITTEE]}><SkipperHome /></RequireEditor>} />
+            <Route path="/manage/crew" element={<RequireEditor role={["rc", "viewer"]}><CrewAdmin /></RequireEditor>} />
             <Route path="*" element={<Text>Page not found.</Text>} />
           </Routes>
         </div>

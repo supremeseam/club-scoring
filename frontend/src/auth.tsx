@@ -47,8 +47,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 export const useAuth = () => useContext(AuthCtx);
 
 /** Where each kind of login lands after signing in. */
-export const HOME: Record<string, string> = { rc: "/rc", skipper: "/skipper", crew: "/crew/my" };
-type Role = "rc" | "skipper" | "crew";
+export const HOME: Record<string, string> = { rc: "/rc", scorer: "/rc", viewer: "/rc", skipper: "/skipper", crew: "/crew/my" };
+type Role = "rc" | "scorer" | "viewer" | "skipper" | "crew";
+/** Committee screens a narrower login may open; the server decides what it may change. */
+export const COMMITTEE: Role[] = ["rc", "scorer", "viewer"];
 
 /** Signed in with the given role (default race committee). Someone holding a temporary password goes to choose their own first. */
 export function RequireEditor({ children, role = "rc" }: { children: ReactNode; role?: Role | Role[] }) {

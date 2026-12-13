@@ -28,6 +28,7 @@ from racing.services import race_entrants, race_results, series_standings
 from results.csv_export import race_csv, standings_csv
 from results.pdf import podium_pdf, standings_pdf
 
+from . import permissions
 from . import schemas as s
 
 
@@ -61,17 +62,20 @@ class RoleAuth(SessionAuth):
             return None
         if settings.REQUIRE_2FA and settings.AUTH_MODE != "cognito" and not user.is_verified():
             return None
-        if account_role(user) not in self.roles:
+        role = account_role(user)
+        if role not in self.roles:
             raise HttpError(403, "This account cannot do that")
+        if "/manage/" in request.path:
+            permissions.check(role, request, getattr(user, "also_viewer", False))
         if not self.allow_must_change and must_change_password(user):
             raise HttpError(403, "password_change_required")
         return user
 
 
-editor_auth = RoleAuth(("rc",))                       # race committee
-skipper_auth = RoleAuth(("skipper", "rc"))            # rc: only the boats the committee linked to that account
+editor_auth = RoleAuth(("rc", "scorer", "viewer"))    # committee; permissions.py limits scorer and viewer
+skipper_auth = RoleAuth(("skipper", "rc", "scorer", "viewer"))  # committee: only the boats linked to that account
 crew_auth = RoleAuth(("crew",))
-account_auth = RoleAuth(("rc", "skipper", "crew"), allow_must_change=True)    # /auth/me, change-password, logout
+account_auth = RoleAuth(("rc", "scorer", "viewer", "skipper", "crew"), allow_must_change=True)    # /auth/me, change-password, logout
 api = NinjaAPI(title="Club Scoring API", version="1.0", auth=None, docs_url="/docs")
 
 

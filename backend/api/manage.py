@@ -18,6 +18,7 @@ from datetime import date as date_cls
 from racing.models import STATUS_CODES, Finish, Payment, Protest, Race, Series, SeriesEntry, Start
 from racing.ratings import certificate_expired, resolve_rating
 
+from . import permissions
 from . import schemas as s
 
 router = Router()
@@ -397,6 +398,8 @@ def add_entry(request, pk: int, data: s.EntryIO):
     """Add (or update) one boat's entry, e.g. a boat joining a single race on the day."""
     ser = get_object_or_404(Series, pk=pk)
     get_object_or_404(Boat, pk=data.boat_id)
+    permissions.refuse_for_scorer(request, ser.entries.filter(boat_id=data.boat_id).exists(), "change an entry")
+    permissions.refuse_for_scorer(request, not ser.fleets.filter(pk=data.fleet_id).exists(), "add a fleet")
     if not ser.fleets.filter(pk=data.fleet_id).exists():
         ser.fleets.add(get_object_or_404(Fleet, pk=data.fleet_id))
     SeriesEntry.objects.update_or_create(series=ser, boat_id=data.boat_id,
@@ -482,6 +485,11 @@ def create_race(request, pk: int, data: s.RaceIn):
 def update_race(request, pk: int, data: s.RaceIn):
     _check_race(data)
     r = get_object_or_404(Race, pk=pk)
+    permissions.refuse_for_scorer(request, (
+        data.date != r.date or data.number not in (None, r.number) or data.members_free != r.members_free
+        or data.time_limit_minutes != r.time_limit_minutes or data.race_format != r.race_format
+        or data.pursuit_target_minutes != r.pursuit_target_minutes or data.status == "cancelled"),
+        "change the race itself, only its status and whether results are final")
     if data.results_final and not r.results_final and r.protests.filter(status__in=Protest.PENDING).exists():
         raise HttpError(422, "Resolve the pending protests before marking results final")
     r.date, r.status = data.date, data.status
@@ -762,6 +770,7 @@ def move_boat(request, pk: int, data: s.MoveBoatIn):
     to = get_object_or_404(Fleet, pk=data.to_fleet_id)
     if data.scope not in ("race", "series"):
         raise HttpError(422, "scope must be race or series")
+    permissions.refuse_for_scorer(request, data.scope == "series", "move a boat for the whole series")
     entry = SeriesEntry.objects.filter(series=ser, boat_id=data.boat_id).first()
     if entry is None:
         raise HttpError(422, "That boat is not entered")
@@ -805,6 +814,7 @@ def remove_boat(request, pk: int, boat_id: int, remove_entry: bool = False):
     """
     start = get_object_or_404(Start.objects.select_related("race__series"), pk=pk)
     ser = start.race.series
+    permissions.refuse_for_scorer(request, remove_entry, "remove a boat from the series")
     cleared = Finish.objects.filter(start=start, boat_id=boat_id).delete()[0] > 0
     removed = False
     if remove_entry:

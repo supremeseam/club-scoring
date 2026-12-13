@@ -89,6 +89,7 @@ class ResultRow(Schema):
     code: str | None
     place: int | None
     note: str = ""
+    guest: bool = False      # sailing this race without being in the series
 
 
 class FleetEntrants(Schema):

@@ -415,6 +415,7 @@ def race_results(race: Race, public: bool = False) -> dict:
                 "points": sc["points"] if sc else None,
                 "code": sc["code"] if sc else None,
                 "place": None,
+                "guest": not e.in_series,
             })
         fin = sorted((r for r in rows if r["corrected_seconds"] is not None
                       and r["code"] in (None, "SCP", "ZFP", "unpaid")), key=lambda r: r["corrected_seconds"])

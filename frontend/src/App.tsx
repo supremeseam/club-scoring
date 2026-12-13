@@ -19,6 +19,7 @@ import CrewBoard from "./pages/public/CrewBoard";
 import CrewJoin from "./pages/public/CrewJoin";
 import ChangePassword from "./pages/public/ChangePassword";
 import Login from "./pages/public/Login";
+import PresentPage from "./pages/public/PresentPage";
 import RacePage from "./pages/public/RacePage";
 import SeriesList from "./pages/public/SeriesList";
 import SeriesPage from "./pages/public/SeriesPage";
@@ -122,6 +123,7 @@ export default function App() {
             <Route path="/series/:id" element={<SeriesPage />} />
             <Route path="/races/:id" element={<RacePage />} />
             <Route path="/boats/:id" element={<BoatPage />} />
+            <Route path="/present/:id" element={<PresentPage />} />
             <Route path="/login" element={<Login />} />
             <Route path="/change-password" element={<RequireSignedIn><ChangePassword /></RequireSignedIn>} />
             <Route path="/rc" element={<RequireEditor role={COMMITTEE}><RcHome /></RequireEditor>} />

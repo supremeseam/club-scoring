@@ -32,7 +32,7 @@ export default function SeriesList() {
                           </Group>
                           {s.description && <Text size="sm" c="dimmed" mt={6} lineClamp={2}>{s.description}</Text>}
                           <Text size="xs" mt={10} fw={600} c="dimmed" tt="uppercase" style={{ letterSpacing: "0.06em" }}>
-                            {s.kind === "single" ? (upcoming ? "Single race · see who has entered" : "Single race") : `${s.race_count} ${s.race_count === 1 ? "race" : "races"} sailed`}
+                            {s.kind === "single" ? (upcoming ? "Single race \u00b7 see who has entered" : "Single race") : `${s.race_count} ${s.race_count === 1 ? "race" : "races"} sailed`}
                           </Text>
                         </Link>
                         );

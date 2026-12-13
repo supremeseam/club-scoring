@@ -218,3 +218,10 @@ def test_race_csv_and_podium_pdf_include_finish_times():
     a = next(l for l in lines if ",A," in l)
     assert "19:00:00" in a                                   # A finished 60 min after the 18:00 start
     assert podium_pdf(races[0]).startswith(b"%PDF")
+
+
+def test_public_race_rows_say_which_boats_are_guests():
+    ser, boats, races = build(require_payment=False)
+    SeriesEntry.objects.filter(series=ser, boat=boats["C"]).update(in_series=False)
+    rows = Client().get(f"/api/races/{races[0].id}/results").json()["fleets"][0]["rows"]
+    assert {r["boat"]["name"]: r["guest"] for r in rows} == {"A": False, "B": False, "C": True, "M": False}

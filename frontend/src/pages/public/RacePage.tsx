@@ -41,7 +41,7 @@ function Entrants({ ent, compact = false }: { ent: S["RaceEntrants"]; compact?: 
           <Text fw={700}>{f.fleet_name}</Text>
           {f.boats.map((b) => (
             <Text key={b.id} size="sm">
-              <b>{b.name}</b>{b.sail_number ? ` (${b.sail_number})` : ""}{b.design ? `, ${b.design}` : ""}{b.skipper ? ` · ${b.skipper}` : ""}
+              <b>{b.name}</b>{b.sail_number ? ` (${b.sail_number})` : ""}{b.design ? `, ${b.design}` : ""}{b.skipper ? ` \u00b7 ${b.skipper}` : ""}
             </Text>
           ))}
         </Stack>
@@ -66,6 +66,11 @@ function RaceResults({ id }: { id: string | undefined }) {
             <Stack gap={4} align="flex-end">
               {r.status === "abandoned" ? <Text c="red" fw={600}>Abandoned</Text> : <StatusBadge final={r.final} />}
               <Group>
+                {r.status === "sailed" && (
+                  <Button component={Link} to={`/present/${id}`} variant="light" size="xs">
+                    Present awards
+                  </Button>
+                )}
                 <Button component="a" href={withBase(`/api/races/${id}/podium.pdf`)} variant="filled" size="xs">
                   Print podium sheet
                 </Button>

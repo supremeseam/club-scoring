@@ -1735,6 +1735,11 @@ export interface components {
              * @default
              */
             note: string;
+            /**
+             * Guest
+             * @default false
+             */
+            guest: boolean;
         };
         /** BoatHistory */
         BoatHistory: {

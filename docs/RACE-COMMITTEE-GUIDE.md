@@ -55,6 +55,12 @@ times. The first boat across the finish line wins.
 2. Tick **Results final** when you are happy. Until then the public sees "Provisional".
 3. The public results page has **Print podium sheet** and a CSV download for the club.
 
+## Announcing the awards
+Open the race on the public results page and press **Present awards**. Put that window on the TV or projector and
+press **F** for full screen. Check the announcing order, then press **Start**. Space, the arrow keys, a presentation
+clicker or a mouse click reveals one boat at a time, last place first; the left arrow goes back. Only boats with a
+finishing place are shown. A yellow **Provisional** label means the results are not final yet, or a protest is open.
+
 ## Fees (only if your club charges entry fees)
 Under the series, record who has paid and how much (for the whole series or one race). A boat that has not paid is
 not scored and does not appear on the public results. Members can be set to race free in selected races.

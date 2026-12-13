@@ -1,0 +1,18 @@
+/* Awards presentation: covers the whole window, sized to be read across a room. */
+.present { position: fixed; inset: 0; z-index: 300; display: flex; flex-direction: column; background: var(--mantine-color-body); }
+.present-bar { padding: 8px 12px; }
+.present-stage { flex: 1; min-height: 0; overflow: auto; padding: 16px; text-align: center; }
+.present-slide { cursor: pointer; display: flex; flex-direction: column; align-items: center; }
+.present-fleet { color: var(--mantine-primary-color-filled); font-size: clamp(2rem, 5vw, 4rem); }
+.present-intro { margin: auto 0; font-size: clamp(3rem, 12vw, 9rem); }
+.present-card { margin-top: 2vh; padding: 3vh 5vw; border-radius: var(--radius-lg); border: 2px solid var(--mantine-color-default-border);
+  min-width: min(760px, 92vw); animation: present-in 0.45s ease-out; }
+.present-card.place-1 { background: var(--medal-gold); color: #2b1d00; border-color: transparent; }
+.present-card.place-2 { background: var(--medal-silver); color: #1b1f26; border-color: transparent; }
+.present-card.place-3 { background: var(--medal-bronze); color: #2a1500; border-color: transparent; }
+.present-place { font-size: clamp(1.5rem, 4vw, 3rem); font-weight: 700; }
+.present-name { font-size: clamp(2.5rem, 8vw, 6rem); font-weight: 800; line-height: 1.05; }
+.present-detail, .present-time { font-size: clamp(1.1rem, 2.5vw, 2rem); }
+.present-count { margin-top: auto; }
+@keyframes present-in { from { opacity: 0; transform: translateY(24px) scale(0.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .present-card { animation: none; } }

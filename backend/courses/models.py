@@ -18,6 +18,9 @@ class Mark(models.Model):
     name = models.CharField(max_length=60, unique=True)
     lat = models.FloatField()
     lon = models.FloatField()
+    # Where this mark is when the alternate start is used (a start, or anything laid from it). Blank: it does not move.
+    alt_lat = models.FloatField(null=True, blank=True)
+    alt_lon = models.FloatField(null=True, blank=True)
 
     class Meta:
         ordering = ["name"]
@@ -32,6 +35,7 @@ class Course(models.Model):
     marks = models.ManyToManyField(Mark, through="CourseLeg")
     distance_override = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
     description = models.CharField(max_length=300, blank=True, help_text="Route, e.g. Start (S) => Wes (P) => Finish")
+    series = models.CharField(max_length=80, blank=True, help_text="Which course sheet it belongs to")
 
     class Meta:
         ordering = ["name"]
@@ -39,12 +43,25 @@ class Course(models.Model):
     def __str__(self):
         return self.name
 
+    def _length(self, alternate: bool) -> Decimal:
+        def position(mark):
+            if alternate and mark.alt_lat is not None and mark.alt_lon is not None:
+                return mark.alt_lat, mark.alt_lon
+            return mark.lat, mark.lon
+
+        points = [position(leg.mark) for leg in self.legs.select_related("mark").order_by("order")]
+        return Decimal(str(round(sum(haversine_nm(*a, *b) for a, b in zip(points, points[1:])), 2)))
+
     @property
     def computed_distance_nm(self) -> Decimal:
-        legs = list(self.legs.select_related("mark").order_by("order"))
-        total = sum(haversine_nm(a.mark.lat, a.mark.lon, b.mark.lat, b.mark.lon)
-                    for a, b in zip(legs, legs[1:]))
-        return Decimal(str(round(total, 2)))
+        return self._length(alternate=False)
+
+    @property
+    def alt_distance_nm(self) -> Decimal | None:
+        """The length from the alternate start, or None when no mark on the course moves with it."""
+        if not self.marks.filter(alt_lat__isnull=False, alt_lon__isnull=False).exists():
+            return None
+        return self.distance_override if self.distance_override is not None else self._length(alternate=True)
 
     @property
     def distance_nm(self) -> Decimal:

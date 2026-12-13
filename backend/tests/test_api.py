@@ -10,6 +10,7 @@ from django.test import Client, override_settings
 from pypdf import PdfReader
 
 from boats.models import Boat, BoatRating, Fleet, RatingType
+from courses.models import Course, CourseLeg, Mark
 from racing.models import Finish, Race, Series, SeriesEntry, Start
 from racing.ratings import resolve_rating
 
@@ -364,3 +365,24 @@ def test_entrants_are_public_even_before_the_race_is_sailed(seeded):
     assert body["entered"] == sum(len(f["boats"]) for f in body["fleets"])
     assert body["entered"] > 0
     assert set(body["fleets"][0]["boats"][0]) == {"id", "name", "sail_number", "design", "skipper", "home_club"}
+
+
+def test_course_sheet_is_public_in_number_order_with_both_starts(db):
+    rtype, _ = RatingType.objects.get_or_create(code="RL", defaults={"name": "Random leg"})
+    start = Mark.objects.create(name="Start", lat=34.0, lon=-119.0, alt_lat=34.0, alt_lon=-119.02)
+    buoy = Mark.objects.create(name="Buoy", lat=34.01, lon=-119.0)
+    for name in ("T 10", "T 2"):
+        c = Course.objects.create(name=name, series="Test Series", course_type=rtype)
+        for i, m in enumerate((start, buoy, start)):
+            CourseLeg.objects.create(course=c, mark=m, order=i)
+    Course.objects.create(name="Other", course_type=rtype)
+
+    data = Client().get("/api/course-sheet", {"series": "test series"}).json()
+
+    assert [c["name"] for c in data["courses"]] == ["T 2", "T 10"]
+    first = data["courses"][0]
+    assert first["route"] == "Start => Buoy => Start"
+    assert first["distance_nm"] == 1.2           # 0.01 degree of latitude is 0.6 nm, out and back
+    assert first["alt_distance_nm"] > first["distance_nm"]
+    assert [m["name"] for m in data["marks"]] == ["Buoy", "Start"]
+    assert Client().get("/api/course-sheet", {"series": ""}).json()["courses"] == []

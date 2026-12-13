@@ -19,14 +19,17 @@ export default function Courses() {
   const [pick, setPick] = useState<string | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [desc, setDesc] = useState("");
+  const [sheet, setSheet] = useState("");
+  const [altLat, setAltLat] = useState<number | "">("");
+  const [altLon, setAltLon] = useState<number | "">("");
   const formRef = useRef<HTMLDivElement>(null);
   const startEdit = (c: S["CourseOut"]) => {
     setEditing(c.id);
     setCn(c.name); setCt(String(c.course_type_id)); setLegs(c.mark_ids.map(String));
-    setOv(c.distance_override ?? ""); setDesc(c.description ?? "");
+    setOv(c.distance_override ?? ""); setDesc(c.description ?? ""); setSheet(c.series ?? "");
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
-  const resetForm = () => { setEditing(null); setCn(""); setCt(null); setLegs([]); setOv(""); setDesc(""); };
+  const resetForm = () => { setEditing(null); setCn(""); setCt(null); setLegs([]); setOv(""); setDesc(""); setSheet(""); };
   const markName = (id: string) => marks.data?.find((m) => String(m.id) === id)?.name ?? id;
   const addLeg = (id: string | null) => { if (id) { setLegs([...legs, id]); setPick(null); } };
   const moveLeg = (i: number, d: -1 | 1) => {
@@ -38,10 +41,10 @@ export default function Courses() {
   };
 
   const [editingMark, setEditingMark] = useState<number | null>(null);
-  const resetMark = () => { setEditingMark(null); setMn(""); setLat(""); setLon(""); };
+  const resetMark = () => { setEditingMark(null); setMn(""); setLat(""); setLon(""); setAltLat(""); setAltLon(""); };
   const saveMark = async () => {
     try {
-      await api(editingMark ? `/manage/marks/${editingMark}` : "/manage/marks", { method: editingMark ? "PUT" : "POST", body: { name: mn, lat, lon } });
+      await api(editingMark ? `/manage/marks/${editingMark}` : "/manage/marks", { method: editingMark ? "PUT" : "POST", body: { name: mn, lat, lon, alt_lat: altLat === "" ? null : altLat, alt_lon: altLon === "" ? null : altLon } });
       toastOk(editingMark ? "Mark saved" : "Mark added");
       resetMark();
       await qc.invalidateQueries({ queryKey: ["/manage/marks"] });
@@ -68,7 +71,7 @@ export default function Courses() {
     try {
       await api(editing ? `/manage/courses/${editing}` : "/manage/courses", {
         method: editing ? "PUT" : "POST",
-        body: { name: cn, course_type_id: Number(ct), mark_ids: legs.map(Number), distance_override: ov === "" ? null : ov, description: desc },
+        body: { name: cn, course_type_id: Number(ct), mark_ids: legs.map(Number), distance_override: ov === "" ? null : ov, description: desc, series: sheet },
       });
       toastOk(editing ? "Course saved" : "Course added");
       resetForm();
@@ -86,7 +89,7 @@ export default function Courses() {
             <Table.Tbody>{list.map((m) => <Table.Tr key={m.id}><Table.Td>{m.name}</Table.Td><Table.Td>{m.lat}</Table.Td><Table.Td>{m.lon}</Table.Td>
               <Table.Td>
                 <Group gap={4} wrap="nowrap">
-                  <Button size="compact-xs" variant="default" onClick={() => { setEditingMark(m.id ?? null); setMn(m.name); setLat(m.lat); setLon(m.lon); }}>Edit</Button>
+                  <Button size="compact-xs" variant="default" onClick={() => { setEditingMark(m.id ?? null); setMn(m.name); setLat(m.lat); setLon(m.lon); setAltLat(m.alt_lat ?? ""); setAltLon(m.alt_lon ?? ""); }}>Edit</Button>
                   <Button size="compact-xs" variant="subtle" color="red" onClick={() => deleteMark(m)}>Delete</Button>
                 </Group>
               </Table.Td></Table.Tr>)}</Table.Tbody>
@@ -97,21 +100,26 @@ export default function Courses() {
         <TextInput label="Name" value={mn} onChange={(e) => setMn(e.currentTarget.value)} />
         <NumberInput label="Latitude" w={130} decimalScale={5} value={lat} onChange={(v) => setLat(v === "" ? "" : Number(v))} />
         <NumberInput label="Longitude" w={130} decimalScale={5} value={lon} onChange={(v) => setLon(v === "" ? "" : Number(v))} />
-        <Button onClick={saveMark} disabled={!mn.trim() || lat === "" || lon === ""}>{editingMark ? "Save mark" : "Add mark"}</Button>
+        <NumberInput label="Alternate latitude" w={150} decimalScale={5} value={altLat} onChange={(v) => setAltLat(v === "" ? "" : Number(v))} />
+        <NumberInput label="Alternate longitude" w={150} decimalScale={5} value={altLon} onChange={(v) => setAltLon(v === "" ? "" : Number(v))} />
+        <Button onClick={saveMark} disabled={!mn.trim() || lat === "" || lon === "" || (altLat === "") !== (altLon === "")}>{editingMark ? "Save mark" : "Add mark"}</Button>
         {editingMark && <Button variant="default" onClick={resetMark}>Cancel</Button>}
       </Group>
+      <Text size="xs" c="dimmed">Alternate position: only for marks that move when the alternate start is used. Leave blank otherwise.</Text>
       {editingMark && <Text size="xs" c="orange">Moving a mark changes the distance of every course through it and rescores races already sailed on those courses.</Text>}
 
       <Title order={2} mt="lg">Courses</Title>
       <Query q={courses}>
         {(list) => (
           <Table withTableBorder>
-            <Table.Thead><Table.Tr><Table.Th>Course</Table.Th><Table.Th>Type</Table.Th><Table.Th ta="right">Distance (nm)</Table.Th><Table.Th>Route</Table.Th><Table.Th /></Table.Tr></Table.Thead>
+            <Table.Thead><Table.Tr><Table.Th>Course</Table.Th><Table.Th>Type</Table.Th><Table.Th ta="right">Distance (nm)</Table.Th><Table.Th ta="right">Alternate start</Table.Th><Table.Th>Course sheet</Table.Th><Table.Th>Route</Table.Th><Table.Th /></Table.Tr></Table.Thead>
             <Table.Tbody>
               {list.map((c) => (
                 <Table.Tr key={c.id}>
                   <Table.Td>{c.name}</Table.Td><Table.Td>{c.course_type}</Table.Td>
                   <Table.Td ta="right">{Number(c.distance_nm) > 0 ? Number(c.distance_nm).toFixed(2) : <Text span size="sm" c="dimmed">none yet</Text>}{c.distance_override !== null && <Text span size="xs" c="dimmed"> (entered)</Text>}</Table.Td>
+                  <Table.Td ta="right">{c.alt_distance_nm != null ? Number(c.alt_distance_nm).toFixed(2) : ""}</Table.Td>
+                  <Table.Td>{c.series}</Table.Td>
                   <Table.Td>{c.description || c.mark_ids.map((id) => marks.data?.find((m) => m.id === id)?.name).join(" → ")}</Table.Td>
                   <Table.Td><Group gap={4} wrap="nowrap">
                     <Button size="compact-xs" variant="default" onClick={() => startEdit(c)}>Edit</Button>
@@ -130,6 +138,7 @@ export default function Courses() {
           <Group align="flex-end">
             <TextInput label="Name" withAsterisk value={cn} onChange={(e) => setCn(e.currentTarget.value)} />
             <Select label="Course type" withAsterisk w={110} value={ct} onChange={setCt} data={(types.data ?? []).map((t) => ({ value: String(t.id), label: t.code }))} />
+            <TextInput label="Course sheet (series)" placeholder="e.g. Summer Evenings" maxLength={80} value={sheet} onChange={(e) => setSheet(e.currentTarget.value)} />
             <NumberInput label="Distance override (nm)" w={170} value={ov} onChange={(v) => setOv(v === "" ? "" : Number(v))} />
           </Group>
           <Stack gap={4}>

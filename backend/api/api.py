@@ -1,6 +1,7 @@
 import csv
 import io
 import logging
+import re
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
@@ -23,6 +24,7 @@ from accounts.audit import log_event
 from accounts.models import AccountProfile, account_role, must_change_password
 from accounts.security import account_locked
 from boats.models import Boat
+from courses.models import Course
 from racing.models import Race, Series
 from racing.services import race_entrants, race_results, series_standings
 from results.csv_export import race_csv, standings_csv
@@ -257,6 +259,24 @@ def _public_race(race_id: int) -> Race:
     return get_object_or_404(
         Race.objects.select_related("series").exclude(series__status=Series.Status.DRAFT)
         .exclude(status=Race.Status.SCHEDULED), pk=race_id)
+
+
+@api.get("/course-sheet", response=s.CourseSheet, tags=["public"])
+def course_sheet(request, series: str):
+    """The courses of one series with their marks, for a printed or published course sheet."""
+    def number_order(course):            # "WW 2" before "WW 10"
+        return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", course.name)]
+
+    courses = sorted(Course.objects.filter(series__iexact=series.strip()).exclude(series="")
+                     .prefetch_related("legs__mark"), key=number_order)
+    marks = {leg.mark.id: leg.mark for c in courses for leg in c.legs.all()}
+    return {"series": series.strip(),
+            "courses": [{"name": c.name,
+                         "route": c.description or " => ".join(
+                             leg.mark.name for leg in sorted(c.legs.all(), key=lambda x: x.order)),
+                         "distance_nm": c.distance_nm, "alt_distance_nm": c.alt_distance_nm} for c in courses],
+            "marks": [{"name": m.name, "lat": m.lat, "lon": m.lon, "alt_lat": m.alt_lat, "alt_lon": m.alt_lon}
+                      for m in sorted(marks.values(), key=lambda m: m.name)]}
 
 
 @api.get("/races/{race_id}/entrants", response=s.RaceEntrants, tags=["public"])

@@ -170,6 +170,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/course-sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Course Sheet
+         * @description The courses of one series with their marks, for a printed or published course sheet.
+         */
+        get: operations["api_api_course_sheet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/races/{race_id}/entrants": {
         parameters: {
             query?: never;
@@ -1620,6 +1640,39 @@ export interface components {
             /** Scores */
             scores: components["schemas"]["ScoreCell"][];
         };
+        /** CourseSheet */
+        CourseSheet: {
+            /** Series */
+            series: string;
+            /** Courses */
+            courses: components["schemas"]["SheetCourse"][];
+            /** Marks */
+            marks: components["schemas"]["SheetMark"][];
+        };
+        /** SheetCourse */
+        SheetCourse: {
+            /** Name */
+            name: string;
+            /** Route */
+            route: string;
+            /** Distance Nm */
+            distance_nm: number;
+            /** Alt Distance Nm */
+            alt_distance_nm: number | null;
+        };
+        /** SheetMark */
+        SheetMark: {
+            /** Name */
+            name: string;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /** Alt Lat */
+            alt_lat: number | null;
+            /** Alt Lon */
+            alt_lon: number | null;
+        };
         /** FleetEntrants */
         FleetEntrants: {
             /** Fleet Id */
@@ -2000,6 +2053,10 @@ export interface components {
             lat: number;
             /** Lon */
             lon: number;
+            /** Alt Lat */
+            alt_lat?: number | null;
+            /** Alt Lon */
+            alt_lon?: number | null;
         };
         /** CourseOut */
         CourseOut: {
@@ -2024,6 +2081,13 @@ export interface components {
              * @default
              */
             description: string;
+            /**
+             * Series
+             * @default
+             */
+            series: string;
+            /** Alt Distance Nm */
+            alt_distance_nm?: number | null;
         };
         /** CourseIn */
         CourseIn: {
@@ -2040,6 +2104,11 @@ export interface components {
              * @default
              */
             description: string;
+            /**
+             * Series
+             * @default
+             */
+            series: string;
         };
         /** SeriesEditor */
         SeriesEditor: {
@@ -3123,6 +3192,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SeriesStandings"];
+                };
+            };
+        };
+    };
+    api_api_course_sheet: {
+        parameters: {
+            query: {
+                series: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseSheet"];
                 };
             };
         };

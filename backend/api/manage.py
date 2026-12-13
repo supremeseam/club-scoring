@@ -236,6 +236,7 @@ def _course_out(c: Course) -> dict:
     return {"id": c.id, "name": c.name, "course_type_id": c.course_type_id,
             "course_type": c.course_type.code,
             "mark_ids": [leg.mark_id for leg in c.legs.order_by("order")],
+            "series": c.series, "alt_distance_nm": c.alt_distance_nm,
             "computed_distance_nm": c.computed_distance_nm, "distance_nm": c.distance_nm,
             "distance_override": c.distance_override, "description": c.description}
 
@@ -267,7 +268,7 @@ def courses(request):
 @transaction.atomic
 def create_course(request, data: s.CourseIn):
     _check_course(data)
-    c = _save(Course(name=data.name, course_type_id=data.course_type_id,
+    c = _save(Course(name=data.name, series=data.series.strip(), course_type_id=data.course_type_id,
                      distance_override=D(data.distance_override), description=data.description))
     _set_legs(c, data.mark_ids)
     return _course_out(c)
@@ -279,6 +280,7 @@ def update_course(request, pk: int, data: s.CourseIn):
     _check_course(data)
     c = get_object_or_404(Course, pk=pk)
     c.name, c.course_type_id = data.name, data.course_type_id
+    c.series = data.series.strip()
     c.distance_override = D(data.distance_override)
     c.description = data.description
     _save(c)

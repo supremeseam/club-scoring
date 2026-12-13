@@ -98,6 +98,27 @@ class FleetEntrants(Schema):
     boats: list[PublicBoat]
 
 
+class SheetCourse(Schema):
+    name: str
+    route: str
+    distance_nm: float
+    alt_distance_nm: float | None
+
+
+class SheetMark(Schema):
+    name: str
+    lat: float
+    lon: float
+    alt_lat: float | None
+    alt_lon: float | None
+
+
+class CourseSheet(Schema):
+    series: str
+    courses: list[SheetCourse]
+    marks: list[SheetMark]
+
+
 class RaceEntrants(Schema):
     race_id: int
     number: int
@@ -243,6 +264,8 @@ class MarkIO(Schema):
     name: str
     lat: float
     lon: float
+    alt_lat: float | None = None
+    alt_lon: float | None = None
 
 
 class CourseIn(Schema):
@@ -251,6 +274,7 @@ class CourseIn(Schema):
     mark_ids: list[int]
     distance_override: float | None = None
     description: str = ""
+    series: str = ""
 
 
 class CourseOut(Schema):
@@ -263,6 +287,8 @@ class CourseOut(Schema):
     distance_nm: float
     distance_override: float | None
     description: str = ""
+    series: str = ""
+    alt_distance_nm: float | None = None
 
 
 class SeriesIn(Schema):

@@ -57,3 +57,9 @@ variable "monthly_budget_usd" {
   type        = number
   default     = 12
 }
+
+variable "ses_identity_arn" {
+  description = "ARN of the verified Amazon SES identity the server may send crew-alert email from (the CREW_MAIL_FROM address's domain). Leave empty to give the server no email permission."
+  type        = string
+  default     = ""
+}

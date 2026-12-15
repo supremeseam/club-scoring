@@ -122,6 +122,22 @@ resource "aws_iam_role_policy" "backup_access" {
   policy = data.aws_iam_policy_document.backup_access.json
 }
 
+# Crew alerts are sent through Amazon SES. Only this one verified identity, and only sending, nothing else.
+data "aws_iam_policy_document" "ses_send" {
+  count = var.ses_identity_arn != "" ? 1 : 0
+  statement {
+    actions   = ["ses:SendEmail"]
+    resources = [var.ses_identity_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "ses_send" {
+  count  = var.ses_identity_arn != "" ? 1 : 0
+  name   = "ses-send"
+  role   = aws_iam_role.server.id
+  policy = data.aws_iam_policy_document.ses_send[0].json
+}
+
 resource "aws_iam_instance_profile" "server" {
   name = "${var.name}-ec2"
   role = aws_iam_role.server.name

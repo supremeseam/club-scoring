@@ -23,11 +23,13 @@ from boats.models import Boat
 from racing.models import Race, Series, SeriesEntry
 
 from . import alerts
-from .models import (BoatCrewInfo, BoatEvent, CrewPosting, CrewRaceStatus, CrewSignup, OutsideEvent)
+from .models import (BoatCrewInfo, BoatEvent, BoatRaceChoice, CrewPosting, CrewRaceStatus, CrewSignup,
+                     CrewTargetSize, OutsideEvent)
 
 log = logging.getLogger(__name__)
 ASK_DAYS, NUDGE_DAYS, DEADLINE_DAYS = 7, 4, 3
 SHOWN = 15                                      # targets listed on a boat's roster
+POST_WITHIN_DAYS = 21                           # open spots are posted publicly this long before a race
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,10 @@ def targets_for(boat: Boat) -> list[Target]:
     event_ids = set(accepted.exclude(event=None).values_list("event_id", flat=True))
     event_ids |= set(postings.exclude(event=None).values_list("event_id", flat=True))
     event_ids |= set(BoatEvent.objects.filter(boat=boat).values_list("event_id", flat=True))
-    races = upcoming_races().filter(Q(series_id__in=entered) | Q(pk__in=race_ids)).distinct()
+    chosen = {c.race_id: c.racing for c in BoatRaceChoice.objects.filter(boat=boat)}
+    race_ids |= {rid for rid, racing in chosen.items() if racing}
+    races = upcoming_races().filter(Q(series_id__in=entered) | Q(pk__in=race_ids)).distinct() \
+        .exclude(pk__in=[rid for rid, racing in chosen.items() if not racing])
     events = upcoming_events().filter(pk__in=event_ids)
     out = [Target("race", r) for r in races] + [Target("event", e) for e in events]
     out.sort(key=lambda t: (t.date, t.kind, t.obj.pk))
@@ -113,6 +118,55 @@ def row_for(su: CrewSignup, t: Target) -> CrewRaceStatus | None:
 def status_of(su: CrewSignup, t: Target) -> str:
     row = row_for(su, t)
     return row.status if row else "in"
+
+
+# ---- which races the boat is sailing ---------------------------------------------------------------------------
+def racing_map(boat: Boat, races) -> dict[int, dict]:
+    """For each race: is the boat racing it, and is that just the default from the committee's series entry?"""
+    entered = set(SeriesEntry.objects.filter(boat=boat, in_series=True).values_list("series_id", flat=True))
+    chosen = {c.race_id: c.racing for c in BoatRaceChoice.objects.filter(boat=boat)}
+    return {r.id: {"racing": chosen.get(r.id, r.series_id in entered), "entered": r.series_id in entered}
+            for r in races}
+
+
+def set_racing(boat: Boat, races: list[Race], racing: bool, note: str = "") -> dict:
+    """Mark races as sailed or cancelled by the boat. Cancelling emails the crew who were counting on it once, listing
+    every race changed, and closes openings for those races. Returns how many changed and how many were emailed."""
+    current = racing_map(boat, races)
+    changed = [r for r in races if current[r.id]["racing"] != racing]
+    for r in changed:
+        if racing == current[r.id]["entered"]:                  # back to the default: no override needed
+            BoatRaceChoice.objects.filter(boat=boat, race=r).delete()
+        else:
+            BoatRaceChoice.objects.update_or_create(boat=boat, race=r, defaults={"racing": racing})
+    if changed and not racing:
+        CrewPosting.objects.filter(boat=boat, race__in=changed, is_open=True).update(is_open=False)
+    emailed = notify_crew_racing(boat, [Target("race", r) for r in changed], racing, note) if changed else 0
+    return {"changed": len(changed), "notified": emailed}
+
+
+def notify_crew_racing(boat: Boat, targets: list[Target], racing: bool, note: str = "") -> int:
+    """Tell the crew who were counting on these races that the boat is not racing them (or is, after all)."""
+    if not targets or not alerts.enabled():
+        return 0
+    accepted = list(CrewSignup.objects.filter(boat=boat, status="accepted"))
+    sent = 0
+    for su in accepted:
+        mine = [t for t in targets if covers(su, t) and status_of(su, t) != "out"]
+        if not mine:
+            continue
+        lines = "\n".join(f"  - {t.label.rsplit(' (', 1)[0]}, {t.date:%A %B %d}" for t in sorted(mine, key=lambda t: t.date))
+        if racing:
+            subject, head = f"{boat.name} is racing after all", f"{boat.name} is racing these after all, so you are on the crew again:"
+        else:
+            subject, head = f"{boat.name} is not racing", f"{boat.name} will not be racing the following, so there is nothing to sail:"
+        body = f"Hello {su.name},\n\n{head}\n{lines}\n"
+        if note.strip():
+            body += f"\nNote from the skipper: {note.strip()}\n"
+        body += "\nNothing else to do. Your place on the crew for other races is unchanged.\n"
+        if alerts.send_mail(su.email, subject, body):
+            sent += 1
+    return sent
 
 
 # ---- links and email --------------------------------------------------------------------------------------------
@@ -167,8 +221,57 @@ def _auto_posting(boat: Boat, t: Target) -> CrewPosting | None:
     return CrewPosting.objects.filter(boat=boat, auto=True, **t.filters).order_by("id").first()
 
 
+def crew_size(boat: Boat) -> int | None:
+    info = BoatCrewInfo.objects.filter(boat=boat).first()
+    return info.crew_size if info and info.crew_size else None
+
+
+def size_for(boat: Boat, t: Target, default: int | None = None) -> int | None:
+    """How many the boat takes for this race: the one-off override (windy day), else the usual crew size."""
+    over = CrewTargetSize.objects.filter(boat=boat, **t.filters).first()
+    return over.size if over else (default if default is not None else crew_size(boat))
+
+
+def sync_openings(boat: Boat) -> int:
+    """Keep the boat's automatic opening for each race or event in step with who is aboard.
+
+    When the boat has a crew size: open spots = the size, minus the skipper, minus regular crew who are in (or still
+    being asked). A regular who says no, or does not answer, frees a spot; recruiting one takes it away. The opening is
+    posted once the race is within POST_WITHIN_DAYS. Boats with no crew size set use manual openings only."""
+    size = crew_size(boat)
+    if not size:
+        return 0
+    today = date.today()
+    regulars = list(CrewSignup.objects.filter(boat=boat, status="accepted", race=None, event=None))
+    rows = {(x.signup_id, x.race_id, x.event_id): x.status for x in CrewRaceStatus.objects.filter(signup__in=regulars)}
+    new_posts = []
+    for t in targets_for(boat):
+        if (t.date - today).days > POST_WITHIN_DAYS:
+            continue
+        rid, eid = (t.obj.pk, None) if t.kind == "race" else (None, t.obj.pk)
+        aboard = sum(1 for su in regulars if rows.get((su.id, rid, eid), "in") != "out")
+        spots = max(0, (size_for(boat, t, size) or size) - 1 - aboard)
+        post = _auto_posting(boat, t)
+        note = f"Crew aboard so far: {aboard} regular, plus the skipper."
+        if post is None:
+            if spots > 0:
+                new_posts.append(CrewPosting.objects.create(boat=boat, role="Crew", spots=spots, auto=True, is_open=True,
+                                                            notes=note, **t.filters))
+        else:
+            reopened = spots > 0 and not post.is_open
+            post.spots, post.is_open, post.notes = spots, spots > 0, note
+            post.save(update_fields=["spots", "is_open", "notes"])
+            if reopened:
+                post.alerts_sent.all().delete()                     # a spot opened again: tell people once more
+                new_posts.append(post)
+    alerts.notify_postings_later(new_posts)
+    return len(new_posts)
+
+
 def release_spot(su: CrewSignup, t: Target) -> None:
     """Open one spot on the boat for this race or event, and tell opted-in sailors."""
+    if crew_size(su.boat):
+        return                                                   # sync_openings works out the spots from who is aboard
     post = _auto_posting(su.boat, t)
     if post is None:
         post = CrewPosting.objects.create(boat=su.boat, role="Crew", spots=1, auto=True, is_open=True,
@@ -181,6 +284,8 @@ def release_spot(su: CrewSignup, t: Target) -> None:
 
 def take_back_spot(su: CrewSignup, t: Target) -> None:
     """The sailor can sail after all: remove the spot we opened if nobody has taken it yet."""
+    if crew_size(su.boat):
+        return
     post = _auto_posting(su.boat, t)
     if post is None:
         return
@@ -211,6 +316,7 @@ def answer(su: CrewSignup, t: Target, status: str, source: str) -> CrewRaceStatu
         row.released = False
         tell_skipper(su, t, f"{su.name} can sail {_when(t)} after all. The opened spot was removed if nobody had taken it.")
     row.save()
+    sync_openings(su.boat)
     return row
 
 
@@ -218,6 +324,8 @@ def run_reminders(today: date | None = None) -> dict:
     """The scheduled job. Safe to run as often as you like: every step happens once per sailor and race."""
     today = today or date.today()
     counts = {"asked": 0, "nudged": 0, "released": 0}
+    for boat in Boat.objects.filter(crew_info__crew_size__isnull=False).distinct():
+        sync_openings(boat)                                      # posts spots as races come within the window
     if not alerts.enabled():
         return counts
     regulars = list(CrewSignup.objects.filter(status="accepted", race=None, event=None, boat__isnull=False)

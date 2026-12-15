@@ -1344,6 +1344,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/skipper/boats/{boat_id}/targets/{key}/size": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Skipper Target Size
+         * @description Take more (or fewer) aboard for one race, for example more crew when it is windy. Openings follow.
+         */
+        post: operations["crew_api_skipper_target_size"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/skipper/boats/{boat_id}/races": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Skipper Races
+         * @description Upcoming races grouped by series, with whether the boat is racing each (the committee's entry is the default).
+         */
+        get: operations["crew_api_skipper_races"];
+        put?: never;
+        /**
+         * Skipper Set Racing
+         * @description Select individual races or a whole series (send every race id of the series) as raced, or cancel them.
+         *     Cancelling emails the crew who were counting on those races, once, and closes openings for them.
+         */
+        post: operations["crew_api_skipper_set_racing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew/skipper/boats/{boat_id}/events": {
         parameters: {
             query?: never;
@@ -3229,9 +3274,13 @@ export interface components {
              * @default app
              */
             contact_preference: string;
+            /** Crew Size */
+            crew_size?: number | null;
         };
         /** PostingIn */
         PostingIn: {
+            /** Series Id */
+            series_id?: number | null;
             /** Race Id */
             race_id?: number | null;
             /** Event Id */
@@ -3272,10 +3321,32 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** TargetSizeIn */
+        TargetSizeIn: {
+            /** Size */
+            size?: number | null;
+        };
+        /** RacingIn */
+        RacingIn: {
+            /** Race Ids */
+            race_ids: number[];
+            /** Racing */
+            racing: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** EventEntryIn */
         EventEntryIn: {
             /** Entered */
             entered: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** SkipperAccountIn */
         SkipperAccountIn: {
@@ -5353,6 +5424,75 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RaceStatusIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_skipper_target_size: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boat_id: number;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetSizeIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_skipper_races: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boat_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_skipper_set_racing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boat_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RacingIn"];
             };
         };
         responses: {

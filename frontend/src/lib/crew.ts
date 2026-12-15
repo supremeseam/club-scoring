@@ -13,7 +13,7 @@ export type SignupStatus = {
   skipper_contact?: { name?: string; email?: string; phone?: string; note?: string };
 };
 export type SignupFull = SignupStatus & { name: string; email: string; phone: string; experience: string; seen: boolean };
-export type CrewInfo = { notes: string; contact_name: string; contact_email: string; contact_phone: string; contact_preference: "app" | "email" | "phone" };
+export type CrewInfo = { notes: string; contact_name: string; contact_email: string; contact_phone: string; contact_preference: "app" | "email" | "phone"; crew_size: number | null };
 export type SkipperOverview = {
   boats: { id: number; name: string; sail_number: string; design: string; info: CrewInfo; postings: Posting[] }[];
   unseen: number;
@@ -22,10 +22,11 @@ export type SkipperOverview = {
 };
 export type RosterCrew = { signup_id: number; name: string; email: string; phone: string; experience: string; kind: "season" | "race"; race: string };
 export type RosterRace = {
-  key: string; kind: "race" | "event"; label: string; date: string; in_count: number;
+  key: string; kind: "race" | "event"; label: string; date: string; in_count: number; size: number | null; usual_size: number | null;
   crew: { signup_id: number; status: "in" | "out" | "waiting"; answered_by: string }[];
   openings: { id: number; role: string; spots: number; filled: number; auto: boolean }[];
 };
+export type SeriesRaces = { series_id: number; series: string; entered: boolean; races: { id: number; label: string; date: string; racing: boolean }[] };
 export type EventEntry = { id: number; label: string; date: string; entered: boolean };
 export type Roster = { crew: RosterCrew[]; races: RosterRace[] };
 export type SkipperAccount = { user_id: number; username: string; name: string; email: string; role: string; external: boolean; active: boolean; boats: { id: number; name: string }[] };

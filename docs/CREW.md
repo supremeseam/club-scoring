@@ -59,6 +59,24 @@ race get the usual alert email. The links need no login (they are signed per sai
 click, so an email scanner cannot answer for anyone. A boat added inside the 3-day deadline is not asked. Nothing is
 sent unless `CREW_MAIL_FROM` is set. The timings are the constants at the top of `backend/crew/season.py`.
 
+## Crew size and open spots
+On a boat's tab, under *About and contact*, set **How many do you take racing, you included** (say 7). From then on
+open spots work themselves out for every race: **that number, minus you, minus the regular crew who are in** (or still
+being asked). A regular who says no, or does not answer by the deadline, frees a spot. Marking someone out or in on the
+roster does the same. Recruiting a new regular takes a spot away. Whatever is left is posted on the crew board as one
+automatic opening per race, once the race is within 21 days, and opted-in sailors are emailed (reopening a full race
+emails them again). On a windy day, change **Takes N aboard** on that race's card on the roster: only that race changes.
+With no crew size set, openings are only the ones the skipper posts by hand; a new season recruit then fills the oldest
+opening posted before they joined, for any race or for each race it names.
+
+## Races and series
+Under **Which races we are sailing** a skipper ticks a whole series at once or individual races. The race committee's
+series entry is the default. **Un-ticking a race cancels it for the boat**: the crew who were counting on it get one
+email listing the races (with an optional note), the boat's openings for those races close, and nothing more is asked of
+the crew for them. Ticking it again emails "racing after all". Races the committee has not entered the boat in can be
+ticked too. When posting an opening, choose **Every race in <series>** to make one opening per race the boat is sailing;
+subscribers get a single email listing the races, not one per race. Un-entering an outside event does the same.
+
 ## Other clubs' events
 The club website publishes the channel race calendar at `/schedule.json`. The race app reads it (nightly, and from the
 *Update other clubs' events* button in *Crew board*), skipping events the club hosts itself, which are scored races

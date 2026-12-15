@@ -42,6 +42,8 @@ class BoatCrewInfo(models.Model):
     """The skipper-editable, crew-related facts about a boat (everything else about a boat is race-committee data)."""
     boat = models.OneToOneField("boats.Boat", on_delete=models.CASCADE, related_name="crew_info")
     notes = models.CharField(max_length=500, blank=True)
+    crew_size = models.PositiveSmallIntegerField(null=True, blank=True,
+                                                 help_text="People the boat takes racing, the skipper included")
     contact_name = models.CharField(max_length=80, blank=True)
     contact_email = models.EmailField(blank=True)
     contact_phone = models.CharField(max_length=30, blank=True)
@@ -121,6 +123,7 @@ class CrewSignup(models.Model):
     message = models.CharField(max_length=500, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     seen_by_skipper = models.BooleanField(default=False)
+    accepted_at = models.DateTimeField(null=True, blank=True)       # when the skipper said yes
     token_hash = models.CharField(max_length=64, blank=True)        # lets a no-account sailor check/withdraw
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -179,6 +182,34 @@ class CrewAlertSent(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["alert", "posting"], name="one_alert_per_posting")]
+
+
+class CrewTargetSize(models.Model):
+    """One race or event where the boat takes a different number aboard than usual (more crew when it is windy)."""
+    boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="size_overrides")
+    race = models.ForeignKey("racing.Race", null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    event = models.ForeignKey(OutsideEvent, null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    size = models.PositiveSmallIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["boat", "race"], condition=models.Q(race__isnull=False), name="one_size_per_boat_race"),
+            models.UniqueConstraint(fields=["boat", "event"], condition=models.Q(event__isnull=False), name="one_size_per_boat_event"),
+            models.CheckConstraint(condition=models.Q(race__isnull=False) ^ models.Q(event__isnull=False), name="size_has_one_target"),
+        ]
+
+
+class BoatRaceChoice(models.Model):
+    """The skipper's own call on whether the boat is racing one race, overriding the default.
+
+    Default: a boat is racing every race of a series the committee entered it in. racing=False is a cancellation
+    (crew are told); racing=True adds a race the boat is not entered in."""
+    boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="race_choices")
+    race = models.ForeignKey("racing.Race", on_delete=models.CASCADE, related_name="boat_choices")
+    racing = models.BooleanField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["boat", "race"], name="one_choice_per_boat_race")]
 
 
 class CrewRaceStatus(models.Model):

@@ -127,6 +127,52 @@ def notify_posting(posting_id: int) -> int:
     return sent
 
 
+def notify_postings(posting_ids: list[int]) -> int:
+    """One email per sailor for a batch of openings (for example every race of a series), listing each race they have
+    not already signed up for. Same rules as a single posting: confirmed and active sailors only, one email per posting."""
+    if not enabled():
+        return 0
+    posts = list(CrewPosting.objects.select_related("boat", "race", "race__series", "event")
+                 .filter(pk__in=posting_ids, is_open=True).order_by("race__date", "event__date", "id"))
+    posts = [p for p in posts if p.race_id or p.event_id]
+    if len(posts) == 1:
+        return notify_posting(posts[0].pk)
+    sent = 0
+    by_alert: dict[int, tuple[CrewAlert, list[CrewPosting]]] = {}
+    for p in posts:
+        for a in recipients_for(p):
+            by_alert.setdefault(a.id, (a, []))[1].append(p)
+    for alert, mine in by_alert.values():
+        made = []
+        for p in mine:
+            try:
+                CrewAlertSent.objects.create(alert=alert, posting=p)
+                made.append(p)
+            except IntegrityError:
+                continue
+        if not made:
+            continue
+        boat = made[0].boat
+        lines = "\n".join(f"  - {_race_text(p)}" + (f" ({p.role})" if p.role else "") for p in made)
+        body = (f"Hello {alert.name or 'sailor'},\n\n{boat.name} needs crew for {len(made)} races:\n{lines}\n\n"
+                f"See the crew board and offer to crew: {settings.PUBLIC_URL}/crew\n\n"
+                "You are getting this because you asked for crew-opening alerts. Stop them any time:\n"
+                f"{_link('unsubscribe', alert.email)}\n")
+        if send_mail(alert.email, f"{boat.name} needs crew for {len(made)} races", body):
+            sent += 1
+        else:
+            CrewAlertSent.objects.filter(alert=alert, posting__in=made).delete()
+    return sent
+
+
+def notify_postings_later(postings: list) -> None:
+    if not enabled() or not postings:
+        return
+    from django.db import transaction
+    ids = [p.pk for p in postings]
+    transaction.on_commit(lambda: threading.Thread(target=notify_postings, args=(ids,), daemon=True).start())
+
+
 def notify_posting_later(posting: CrewPosting) -> None:
     """Send in the background after the request is saved, so a slow mail service never slows the skipper down."""
     if not enabled() or (posting.race_id is None and posting.event_id is None) or not posting.is_open:

@@ -20,9 +20,10 @@ def mail(settings, monkeypatch):
     return sent
 
 
-def subscribe(email="casey@example.org", confirm=True):
+def subscribe(email="casey@example.org", confirm=True, boat_ids=(), frequency="daily"):
     c = client()
-    assert call(c, "post", "/api/crew/alerts", {"email": email, "name": "Casey"}).status_code == 200
+    body = {"email": email, "name": "Casey", "frequency": frequency, "boat_ids": list(boat_ids)}
+    assert call(c, "post", "/api/crew/alerts", body).status_code == 200
     if confirm:
         r = call(c, "post", "/api/crew/alerts/confirm", {"email": email, "token": alerts.token_for("confirm", email)})
         assert r.status_code == 200
@@ -37,7 +38,7 @@ def post_opening(world, **kw):
 
 
 def test_nothing_is_sent_until_the_address_confirms(world, mail):
-    subscribe(confirm=False)
+    subscribe(confirm=False, boat_ids=[world["mine"].id])
     assert mail and "confirm=" in mail[0][2] and mail[0][1] == "Confirm crew alerts"
     mail.clear()
     post_opening(world)
@@ -45,7 +46,7 @@ def test_nothing_is_sent_until_the_address_confirms(world, mail):
 
 
 def test_confirmed_sailor_gets_one_alert_without_contact_details(world, mail):
-    subscribe()
+    subscribe(boat_ids=[world["mine"].id])
     mail.clear()
     p = post_opening(world)
     assert len(mail) == 1
@@ -61,7 +62,7 @@ def test_confirmed_sailor_gets_one_alert_without_contact_details(world, mail):
 
 
 def test_sailor_already_signed_up_for_the_race_is_skipped(world, mail):
-    subscribe()
+    subscribe(boat_ids=[world["mine"].id])
     signup(client(), boat_id=world["other"].id, race_id=world["race"].id)
     mail.clear()
     post_opening(world)
@@ -69,7 +70,7 @@ def test_sailor_already_signed_up_for_the_race_is_skipped(world, mail):
 
 
 def test_withdrawn_signup_does_not_block_the_alert(world, mail):
-    subscribe()
+    subscribe(boat_ids=[world["mine"].id])
     signup(client(), boat_id=world["other"].id, race_id=world["race"].id)
     CrewSignup.objects.update(status="withdrawn")
     mail.clear()
@@ -78,7 +79,7 @@ def test_withdrawn_signup_does_not_block_the_alert(world, mail):
 
 
 def test_posting_without_a_race_sends_nothing(world, mail):
-    subscribe()
+    subscribe(boat_ids=[world["mine"].id])
     mail.clear()
     c = sign_in("sam")
     call(c, "post", f"/api/crew/skipper/boats/{world['mine'].id}/postings", {"role": "Any", "spots": 1})
@@ -86,7 +87,7 @@ def test_posting_without_a_race_sends_nothing(world, mail):
 
 
 def test_unsubscribe_needs_the_right_token_and_stops_alerts(world, mail):
-    subscribe()
+    subscribe(boat_ids=[world["mine"].id])
     c = client()
     assert call(c, "post", "/api/crew/alerts/unsubscribe", {"email": "casey@example.org", "token": "wrong"}).status_code == 404
     ok = call(c, "post", "/api/crew/alerts/unsubscribe",
@@ -98,7 +99,7 @@ def test_unsubscribe_needs_the_right_token_and_stops_alerts(world, mail):
 
 
 def test_confirm_link_cannot_be_used_to_unsubscribe_or_for_another_address(world, mail):
-    subscribe(confirm=False)
+    subscribe(confirm=False, boat_ids=[world["mine"].id])
     c = client()
     bad = {"email": "casey@example.org", "token": alerts.token_for("confirm", "casey@example.org")}
     assert call(c, "post", "/api/crew/alerts/unsubscribe", bad).status_code == 404

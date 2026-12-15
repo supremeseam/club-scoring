@@ -5,7 +5,7 @@ import pytest
 
 from boats.models import Fleet
 from crew import alerts, season
-from crew.models import BoatRaceChoice, CrewAlert, CrewPosting, CrewRaceStatus, CrewSignup
+from crew.models import CrewAlertBoat, BoatRaceChoice, CrewAlert, CrewPosting, CrewRaceStatus, CrewSignup
 from racing.models import Race
 
 from .test_crew import call, client, sign_in, world  # noqa: F401
@@ -130,8 +130,8 @@ def test_a_boat_can_add_a_race_it_is_not_entered_in_and_only_the_skipper_decides
 
 def test_one_opening_per_race_for_a_whole_series_with_one_batched_alert(world, mail):
     ser, races = series_of(world)
-    CrewAlert.objects.create(email="sub@example.org", confirmed=True, active=True)
-    CrewAlert.objects.create(email="busy@example.org", confirmed=True, active=True)
+    CrewAlertBoat.objects.create(alert=CrewAlert.objects.create(email="sub@example.org", confirmed=True, active=True), boat=world["mine"])
+    CrewAlertBoat.objects.create(alert=CrewAlert.objects.create(email="busy@example.org", confirmed=True, active=True), boat=world["mine"])
     CrewSignup.objects.create(race=races[1], name="Busy", email="busy@example.org", status="pending")  # already on race 2
     c, boat = sign_in("sam"), world["mine"]
     r = call(c, "post", f"/api/crew/skipper/boats/{boat.id}/postings", {"series_id": ser.id, "role": "Trimmer", "spots": 1})
@@ -204,7 +204,7 @@ def test_windy_day_takes_more_aboard_and_only_that_race(world, mail):
 
 def test_spots_are_posted_only_inside_the_window_and_alert_once(world, mail):
     ser, races = series_of(world, n=4)                  # races in 3, 10, 17 and 24 days: the last is outside the 21-day window
-    CrewAlert.objects.create(email="sub@example.org", confirmed=True, active=True)
+    CrewAlertBoat.objects.create(alert=CrewAlert.objects.create(email="sub@example.org", confirmed=True, active=True), boat=world["mine"])
     boat = world["mine"]
     regulars(boat, 2)
     c = sign_in("sam")
@@ -229,7 +229,7 @@ def test_a_full_boat_closes_the_automatic_opening_and_reopening_alerts_again(wor
     ser, races = series_of(world)
     boat = world["mine"]
     people = regulars(boat, 5)
-    CrewAlert.objects.create(email="sub@example.org", confirmed=True, active=True)
+    CrewAlertBoat.objects.create(alert=CrewAlert.objects.create(email="sub@example.org", confirmed=True, active=True), boat=world["mine"])
     c = sign_in("sam")
     info(c, boat, 7)                                    # one spot open for each race
     first = len([m for m in mail if m[0] == "sub@example.org"])

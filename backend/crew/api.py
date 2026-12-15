@@ -32,7 +32,7 @@ from racing.models import Race, Series, SeriesEntry
 
 from . import alerts, season
 from .models import (BoatClaim, BoatCrewInfo, BoatManager, CrewAlert, CrewPosting, CrewRaceStatus, CrewSignup,
-                     BoatEvent, CrewTargetSize, OutsideEvent, PublicAction, SkipperRequest, hash_token)
+                     BoatEvent, CrewAlertBoat, CrewTargetSize, OutsideEvent, PublicAction, SkipperRequest, hash_token)
 
 public_router = Router()
 crew_router = Router()
@@ -175,12 +175,19 @@ class PostingIn(Schema):
 class AlertIn(Schema):
     name: str = Field("", max_length=80)
     email: str = Field(max_length=254)
+    frequency: str = Field("daily", pattern="^(daily|weekly)$")
+    boat_ids: list[int] = Field([], max_length=40)          # boats to hear about straight away instead of in the digest
     website: str = Field("", max_length=200)
 
 
 class AlertTokenIn(Schema):
     email: str = Field(max_length=254)
     token: str = Field(max_length=100)
+
+
+class AlertPrefsSaveIn(AlertTokenIn):
+    frequency: str = Field(pattern="^(daily|weekly)$")
+    boat_ids: list[int] = Field(max_length=40)
 
 
 class RaceStatusIn(Schema):
@@ -416,17 +423,26 @@ def alert_subscribe(request, data: AlertIn):
         return {"ok": True}
     email = _clean_email(data.email).lower()
     _rate_limit(request, "alert")
-    alert, _ = CrewAlert.objects.get_or_create(email=email, defaults={"name": data.name.strip()[:80]})
+    alert, created = CrewAlert.objects.get_or_create(email=email, defaults={"name": data.name.strip()[:80]})
+    if alert.confirmed and alert.active:
+        # Already on the list: change nothing (anyone could type this address) and mail a settings link to the owner.
+        alerts.send_manage_link(alert)
+        return {"ok": True}
     if data.name.strip():
         alert.name = data.name.strip()[:80]
-    if alert.confirmed and alert.active:
-        alert.save(update_fields=["name"])           # already on the list: say nothing different to the caller
-        return {"ok": True}
-    alert.active = True
-    alert.save(update_fields=["name", "active"])
+    alert.active, alert.frequency = True, data.frequency
+    alert.save(update_fields=["name", "active", "frequency"])
+    _set_followed(alert, data.boat_ids)
     alerts.send_confirmation(alert)
     log_event("crew_alert_requested", request)
     return {"ok": True}
+
+
+def _set_followed(alert: CrewAlert, boat_ids: list[int]) -> None:
+    ids = set(Boat.objects.filter(pk__in=boat_ids).values_list("pk", flat=True))
+    alert.boats.exclude(boat_id__in=ids).delete()
+    for bid in ids - set(alert.boats.values_list("boat_id", flat=True)):
+        CrewAlertBoat.objects.create(alert=alert, boat_id=bid)
 
 
 def _alert_for(data: AlertTokenIn, purpose: str) -> CrewAlert:
@@ -442,8 +458,31 @@ def alert_confirm(request, data: AlertTokenIn):
     _csrf(request)
     alert = _alert_for(data, "confirm")
     alert.confirmed, alert.active = True, True
-    alert.save(update_fields=["confirmed", "active"])
+    alert.last_digest_at = alert.last_digest_at or timezone.now()       # the first digest comes a full period from now
+    alert.save(update_fields=["confirmed", "active", "last_digest_at"])
     log_event("crew_alert_confirmed", request)
+    return {"ok": True}
+
+
+@public_router.post("/alerts/prefs")
+def alert_prefs(request, data: AlertTokenIn):
+    """The settings page behind the 'change how often or which boats' link in every alert email."""
+    _csrf(request)
+    alert = _alert_for(data, "manage")
+    return {"name": alert.name, "frequency": alert.frequency, "active": alert.active and alert.confirmed,
+            "boat_ids": list(alert.boats.values_list("boat_id", flat=True)),
+            "boats": list(Boat.objects.filter(managers__isnull=False).distinct().order_by("name").values("id", "name"))}
+
+
+@public_router.post("/alerts/prefs/save")
+def alert_prefs_save(request, data: AlertPrefsSaveIn):
+    _csrf(request)
+    alert = _alert_for(data, "manage")
+    alert.frequency, alert.confirmed, alert.active = data.frequency, True, True     # the link went to this mailbox
+    alert.last_digest_at = alert.last_digest_at or timezone.now()
+    alert.save(update_fields=["frequency", "confirmed", "active", "last_digest_at"])
+    _set_followed(alert, data.boat_ids)
+    log_event("crew_alert_prefs", request)
     return {"ok": True}
 
 

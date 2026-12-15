@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Card, Code, CopyButton, Group, Modal, Select, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Card, Code, CopyButton, Group, Modal, MultiSelect, Select, SegmentedControl, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -12,7 +12,7 @@ type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_i
 
 function AlertSignup() {
   const opts = useGet<Options>("/crew/options");
-  const [f, setF] = useState({ name: "", email: "", website: "" });
+  const [f, setF] = useState({ name: "", email: "", website: "", frequency: "daily", boat_ids: [] as number[] });
   const [state, setState] = useState<"idle" | "busy" | "sent">("idle");
   if (!opts.data?.alerts_enabled) return null;
   const submit = async (e: React.FormEvent) => {
@@ -29,20 +29,24 @@ function AlertSignup() {
   };
   return (
     <Card withBorder>
-      <Title order={5}>Get an email when a boat needs crew</Title>
+      <Title order={5}>Get a digest of boats that need crew</Title>
       {state === "sent" ? (
         <Alert color="green" mt="xs">Check your email and click the link to confirm. Nothing is sent until you do.</Alert>
       ) : (
         <form onSubmit={submit}>
-          <Text size="sm" c="dimmed" mb="xs">We email you when a skipper posts an opening for a race you have not already signed up for. One click stops them.</Text>
+          <Text size="sm" c="dimmed" mb="xs">One email a day or a week listing every boat that needs crew, only when something is new. Follow a boat to hear the moment it posts. One click stops it all.</Text>
           <Group align="flex-end">
             <TextInput label="Your name" maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.currentTarget.value })} />
             <TextInput label="Email" type="email" required maxLength={254} value={f.email} onChange={(e) => setF({ ...f, email: e.currentTarget.value })} />
             <div style={{ position: "absolute", left: "-9999px" }} aria-hidden="true">
               <input tabIndex={-1} autoComplete="off" name="website" value={f.website} onChange={(e) => setF({ ...f, website: e.currentTarget.value })} />
             </div>
+            <SegmentedControl value={f.frequency} onChange={(v) => setF({ ...f, frequency: v })} data={[{ value: "daily", label: "Daily" }, { value: "weekly", label: "Weekly" }]} />
             <Button type="submit" loading={state === "busy"}>Email me</Button>
           </Group>
+          <MultiSelect mt="xs" label="Boats to hear about straight away (optional)" placeholder="Pick boats you want instant emails from" searchable clearable
+            data={(opts.data?.all_boats ?? []).map((b) => ({ value: String(b.id), label: b.name }))}
+            value={f.boat_ids.map(String)} onChange={(v) => setF({ ...f, boat_ids: v.map(Number) })} />
         </form>
       )}
     </Card>

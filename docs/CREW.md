@@ -59,6 +59,14 @@ race get the usual alert email. The links need no login (they are signed per sai
 click, so an email scanner cannot answer for anyone. A boat added inside the 3-day deadline is not asked. Nothing is
 sent unless `CREW_MAIL_FROM` is set. The timings are the constants at the top of `backend/crew/season.py`.
 
+## Email: a digest, or follow a boat
+Crew alerts are a **digest** by default: one email a day or a week (the sailor picks) listing every boat that needs
+crew, sent at about 7am by the hourly job, and **only when something in it is new** since their last one. Races the
+sailor has already signed up for, and full or closed openings, are left out. A sailor can also **follow boats**: those
+boats' openings are emailed straight away (one email per posting, or one per batch for a series) and are left out of the
+digest. Every email links to a settings page (change frequency, pick boats) and to unsubscribe. Asking to subscribe an
+address that is already confirmed changes nothing; it mails a settings link to that address instead.
+
 ## Crew size and open spots
 On a boat's tab, under *About and contact*, set **How many do you take racing, you included** (say 7). From then on
 open spots work themselves out for every race: **that number, minus you, minus the regular crew who are in** (or still

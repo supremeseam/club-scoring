@@ -171,7 +171,20 @@ class CrewAlert(models.Model):
     name = models.CharField(max_length=80, blank=True)
     confirmed = models.BooleanField(default=False)
     active = models.BooleanField(default=True)
+    # Everything open arrives in one digest, daily or weekly. Boats in `boats` are followed: their openings are
+    # emailed straight away instead, and left out of the digest.
+    frequency = models.CharField(max_length=6, default="daily", choices=[("daily", "Daily"), ("weekly", "Weekly")])
+    last_digest_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class CrewAlertBoat(models.Model):
+    """A sailor asked to hear straight away when this boat needs crew."""
+    alert = models.ForeignKey(CrewAlert, on_delete=models.CASCADE, related_name="boats")
+    boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="followers")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["alert", "boat"], name="one_follow_per_alert_boat")]
 
 
 class CrewAlertSent(models.Model):

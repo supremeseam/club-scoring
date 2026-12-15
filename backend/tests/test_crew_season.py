@@ -7,7 +7,7 @@ from django.utils import timezone  # noqa: F401
 
 from boats.models import Boat, Fleet
 from crew import alerts, events_sync, season
-from crew.models import BoatCrewInfo, BoatEvent, CrewAlert, CrewPosting, CrewRaceStatus, CrewSignup, OutsideEvent
+from crew.models import CrewAlertBoat, BoatCrewInfo, BoatEvent, CrewAlert, CrewPosting, CrewRaceStatus, CrewSignup, OutsideEvent
 from racing.models import Race
 
 from .test_crew import call, client, sign_in, world  # noqa: F401
@@ -88,7 +88,7 @@ def rsvp_body(su, key, status=None, token=None):
 def test_saying_no_opens_the_spot_and_alerts_then_yes_takes_it_back(world, mail):
     race = race_in(world, 5)
     ann = regular(world["mine"])
-    CrewAlert.objects.create(email="sub@example.org", confirmed=True, active=True)
+    CrewAlertBoat.objects.create(alert=CrewAlert.objects.create(email="sub@example.org", confirmed=True, active=True), boat=world["mine"])
     key = f"race-{race.id}"
     c = client()
     info = call(c, "post", "/api/crew/rsvp", rsvp_body(ann, key))
@@ -166,7 +166,7 @@ def test_only_the_committee_can_import(world, monkeypatch):
 def test_skipper_enters_an_event_posts_an_opening_and_it_reaches_the_roster_and_alerts(world, mail):
     ev = OutsideEvent.objects.create(date=date.today() + timedelta(days=20), club="SBYC", title="Hot Rum #2",
                                      source_key="k1")
-    CrewAlert.objects.create(email="sub@example.org", confirmed=True, active=True)
+    CrewAlertBoat.objects.create(alert=CrewAlert.objects.create(email="sub@example.org", confirmed=True, active=True), boat=world["mine"])
     ann = regular(world["mine"])
     c = sign_in("sam")
     mine = world["mine"]

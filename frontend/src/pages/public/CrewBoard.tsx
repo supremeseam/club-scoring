@@ -172,20 +172,67 @@ function MyRequests() {
   );
 }
 
-function PostingLine({ p, onJoin }: { p: Posting; onJoin: () => void }) {
+/** "Wet Wednesday - Race 2 (Apr 14)" -> series "Wet Wednesday", what "Race 2", when "Apr 14". */
+function splitLabel(label: string): { series: string; what: string; when: string } {
+  const m = label.match(/^(.*?) - (.*?)(?: \(([^)]*)\))?$/);
+  return m ? { series: m[1], what: m[2], when: m[3] ?? "" } : { series: label, what: "", when: "" };
+}
+
+const JOIN_BTN = { flex: "none" } as const;
+
+function PostingRow({ p, onJoin }: { p: Posting; onJoin: () => void }) {
+  const l = p.race ? splitLabel(p.race) : null;
+  const title = l ? [l.what, l.when].filter(Boolean).join(" · ") || l.series : "Any race";
   return (
-    <Group justify="space-between" wrap="nowrap" align="flex-start">
-      <div>
-        <Group gap="xs">
-          <Text fw={600} size="sm">{p.role || "Crew"}{p.spots > 1 ? ` (${p.spots} spots)` : ""}</Text>
-          <Badge variant="light" color={p.race_id ? "blue" : "gray"}>{p.race || "Any race"}</Badge>
-          {!!p.interested && <Badge variant="outline" color="yellow">{p.interested} interested</Badge>}
-        </Group>
-        {p.experience && <Text size="sm" c="dimmed">Wanted: {p.experience}</Text>}
-        {p.notes && <Text size="sm">{p.notes}</Text>}
+    <Group justify="space-between" wrap="nowrap" align="center" gap="xs">
+      <div style={{ minWidth: 0 }}>
+        <Text size="sm" fw={500}>{title}</Text>
+        <Text size="xs" c="dimmed">
+          {p.role || "Crew"} · {p.spots} spot{p.spots === 1 ? "" : "s"}{p.experience ? ` · wants ${p.experience}` : ""}
+          {p.interested ? ` · ${p.interested} interested` : ""}
+        </Text>
+        {p.notes && <Text size="xs">{p.notes}</Text>}
       </div>
-      <Button size="compact-sm" onClick={onJoin}>I'm in</Button>
+      <Button size="compact-sm" style={JOIN_BTN} onClick={onJoin}>I'm in</Button>
     </Group>
+  );
+}
+
+/** A boat's openings, with a series of races folded into one line that opens on tap. */
+function PostingGroups({ postings, onJoin }: { postings: Posting[]; onJoin: (p: Posting) => void }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const groups: { key: string; series: string; items: Posting[] }[] = [];
+  for (const p of postings) {
+    const series = p.race ? splitLabel(p.race).series : "";
+    const key = series || "any";
+    let g = groups.find((x) => x.key === key);
+    if (!g) groups.push((g = { key, series, items: [] }));
+    g.items.push(p);
+  }
+  return (
+    <Stack gap="xs">
+      {groups.map((g) => {
+        if (g.items.length === 1) return <PostingRow key={g.key} p={g.items[0]} onJoin={() => onJoin(g.items[0])} />;
+        const shown = open[g.key] ?? false;
+        const spots = Math.max(...g.items.map((p) => p.spots));
+        return (
+          <div key={g.key}>
+            <Group justify="space-between" wrap="nowrap" gap="xs" onClick={() => setOpen({ ...open, [g.key]: !shown })} style={{ cursor: "pointer" }}>
+              <div style={{ minWidth: 0 }}>
+                <Text size="sm" fw={600}>{g.series || "Any race"}</Text>
+                <Text size="xs" c="dimmed">{g.items.length} races · up to {spots} spot{spots === 1 ? "" : "s"}</Text>
+              </div>
+              <Button size="compact-sm" variant="light" style={JOIN_BTN}>{shown ? "Hide" : "Show"}</Button>
+            </Group>
+            {shown && (
+              <Stack gap="xs" mt="xs" pl="sm" style={{ borderLeft: "2px solid var(--mantine-color-gray-3)" }}>
+                {g.items.map((p) => <PostingRow key={p.id} p={p} onJoin={() => onJoin(p)} />)}
+              </Stack>
+            )}
+          </div>
+        );
+      })}
+    </Stack>
   );
 }
 
@@ -194,40 +241,35 @@ export default function CrewBoard() {
   const { user } = useAuth();
   const cognito = useSite().data?.auth_mode === "cognito";
   const [target, setTarget] = useState<Target | null>(null);
+  const [alertsOpen, setAlertsOpen] = useState(false);
   return (
     <Stack>
-      <Group justify="space-between" align="flex-end">
-        <div>
-          <Title order={2}>Crew board</Title>
-          <Text c="dimmed">Boats that need crew, and races where sailors have offered to sail.</Text>
-        </div>
-        <Group gap="xs">
+      <div>
+        <Title order={2}>Crew board</Title>
+        <Text c="dimmed" size="sm">Boats that need crew, and races where sailors have offered to sail.</Text>
+      </div>
+      <Group gap="xs">
           <Button onClick={() => setTarget({ label: "any boat or race" })}>Offer to crew</Button>
+          <Button variant="light" onClick={() => setAlertsOpen((o) => !o)}>{alertsOpen ? "Hide email alerts" : "Email me openings"}</Button>
           {user?.role === "crew" && <Button component={Link} to="/crew/my" variant="light">My sign-ups</Button>}
           {!user && !cognito && <Button component={Link} to="/crew/join" variant="default">Skipper or crew account</Button>}
           {!user && cognito && <Button component={Link} to="/login" variant="default">Sign in</Button>}
-        </Group>
       </Group>
       {user?.role === "crew" && <MyRequests />}
-      <AlertSignup />
+      {alertsOpen && <AlertSignup />}
       <Query q={board}>
         {(b) => (
           <>
             <Title order={4}>Boats looking for crew</Title>
             {b.boats.length === 0 && <Text c="dimmed">No boat has posted an opening right now. You can still offer to crew above.</Text>}
-            <SimpleGrid cols={{ base: 1, md: 2 }}>
+            <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
               {b.boats.map((boat) => (
                 <Card key={boat.boat_id} withBorder>
-                  <Group justify="space-between" mb={4}>
-                    <Anchor component={Link} to={`/boats/${boat.boat_id}`} fw={700}>{boat.name}</Anchor>
-                    <Text size="sm" c="dimmed">{boat.sail_number}{boat.design ? ` - ${boat.design}` : ""}{boat.fleet ? ` - ${boat.fleet}` : ""}</Text>
-                  </Group>
-                  {boat.notes && <Text size="sm" mb="xs">{boat.notes}</Text>}
-                  <Stack gap="sm">
-                    {boat.postings.map((p) => (
-                      <PostingLine key={p.id} p={p} onJoin={() => setTarget({ posting_id: p.id, boat_id: boat.boat_id, race_id: p.race_id ?? undefined, event_id: p.event_id ?? undefined, label: boat.name })} />
-                    ))}
-                  </Stack>
+                  <Anchor component={Link} to={`/boats/${boat.boat_id}`} fw={700}>{boat.name}</Anchor>
+                  <Text size="xs" c="dimmed" mb={4}>{[boat.sail_number, boat.design, boat.fleet].filter(Boolean).join(" · ")}</Text>
+                  {boat.notes && <Text size="sm" mb="xs" lineClamp={3}>{boat.notes}</Text>}
+                  <PostingGroups postings={boat.postings}
+                    onJoin={(p) => setTarget({ posting_id: p.id, boat_id: boat.boat_id, race_id: p.race_id ?? undefined, event_id: p.event_id ?? undefined, label: boat.name })} />
                   <Button mt="sm" size="compact-sm" variant="subtle" onClick={() => setTarget({ boat_id: boat.boat_id, label: boat.name })}>
                     Join this boat's crew for the whole season
                   </Button>

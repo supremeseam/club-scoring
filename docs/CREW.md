@@ -27,6 +27,11 @@ Accounts made in the Django admin are `rc`; accounts made through the site are n
    second boat, or unlinking one, is under *Skipper logins*.
 
 ## Members who skipper (Cognito sign-in with a club website)
+**No waiting when the email matches:** if the member's sign-in email is the *contact email* you hold on that boat (Boats
+page) and the boat name matches, they are linked as the boat's skipper immediately, since they proved they own that
+mailbox when they signed in. Keep boat contact emails up to date and most skippers never need approving. A rejected
+claim is never overridden this way.
+
 When the club website can tell this app which boat a member lists (`MEMBER_PROFILE_URL`, see
 `docs/AUTHENTICATION.md`), a member whose boat name matches one of your boats appears under *Crew board, Boat claims*.
 **Approve** only if they really skipper or co-own the boat: approving links them, so they see that boat's crew

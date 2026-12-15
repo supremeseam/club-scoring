@@ -167,3 +167,47 @@ def test_the_profile_address_must_be_https():
     for bad in ("http://club.example.org/api/me", "club.example.org", "https://", "ftp://x.org/a"):
         with pytest.raises(ImproperlyConfigured):
             parse_https_url(bad, "X")
+
+
+# ---- the member's sign-in email is the boat's contact email: no waiting for the committee ---------------------
+def test_matching_boat_name_and_contact_email_links_the_skipper_at_once():
+    boat = Boat.objects.create(name="Alba", sail_number="12", contact_email="Sam@Example.org")
+    sam = sam_token()
+    me = get("/api/auth/me", sam).json()
+    assert me["role"] == "skipper" and me["manages_boats"] is True
+    assert BoatManager.objects.filter(boat=boat).count() == 1
+    claim = BoatClaim.objects.get()
+    assert claim.status == "approved" and claim.decided_at is not None
+    assert get("/api/manage/crew/boat-claims", BOSS).json() == []
+    assert get("/api/crew/skipper/overview", sam).status_code == 200
+
+
+def test_a_different_contact_email_still_waits_for_the_committee():
+    Boat.objects.create(name="Alba", sail_number="12", contact_email="someone.else@example.org")
+    Boat.objects.create(name="Brisa", sail_number="13")                       # no contact email on file
+    for listed in ("Alba", "Brisa"):
+        BoatClaim.objects.all().delete()
+        forget_check()
+        profile = member_boats.fetch_boat_text
+        member_boats.fetch_boat_text = lambda _t, listed=listed: listed
+        try:
+            get("/api/auth/me", sam_token())
+        finally:
+            member_boats.fetch_boat_text = profile
+        assert BoatClaim.objects.get().status == "pending", listed
+    assert BoatManager.objects.count() == 0
+
+
+def test_a_rejected_claim_is_not_overridden_by_an_email_match():
+    boat = Boat.objects.create(name="Alba", sail_number="12", contact_email="sam@example.org")
+    from django.contrib.auth.models import User
+    user = User.objects.create_user("x")
+    # first sign-in links, the committee unlinks and rejects, later sign-ins must not link again
+    sam = sam_token()
+    get("/api/auth/me", sam)
+    BoatManager.objects.all().delete()
+    BoatClaim.objects.update(status="rejected")
+    forget_check()
+    get("/api/auth/me", sam)
+    assert BoatManager.objects.count() == 0 and BoatClaim.objects.get().status == "rejected"
+    assert user and boat

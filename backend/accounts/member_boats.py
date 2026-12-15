@@ -68,4 +68,25 @@ def offer_claim(user, ident, claims: dict, token: str | None) -> None:
     # a claim that nobody has decided on goes away when the member stops listing that boat
     BoatClaim.objects.filter(user=user, status="pending").exclude(boat=boat).delete()
     if boat and not BoatManager.objects.filter(user=user, boat=boat).exists():
-        BoatClaim.objects.get_or_create(user=user, boat=boat)
+        claim, _ = BoatClaim.objects.get_or_create(user=user, boat=boat)
+        if claim.status == BoatClaim.Status.PENDING and _email_is_boats(claims, boat):
+            _approve(claim)
+
+
+def _email_is_boats(claims: dict, boat) -> bool:
+    """The member's sign-in email is the contact email the race committee holds for this boat.
+
+    The member proved they own that mailbox by signing in with an emailed code, and members cannot change their own
+    sign-in email, so the boat name on their profile plus this match is the verification the committee would do."""
+    mine = str(claims.get("email") or "").strip().lower()
+    return bool(mine) and mine == (boat.contact_email or "").strip().lower()
+
+
+def _approve(claim) -> None:
+    from accounts.audit import log_event
+    from crew.models import BoatClaim, BoatManager
+
+    claim.status, claim.decided_at = BoatClaim.Status.APPROVED, timezone.now()
+    claim.save(update_fields=["status", "decided_at"])
+    BoatManager.objects.get_or_create(user=claim.user, boat=claim.boat)
+    log_event("boat_claim_auto_approved", None, claim.user.get_username(), boat=claim.boat_id)

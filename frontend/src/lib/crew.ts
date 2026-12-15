@@ -22,6 +22,9 @@ export type SkipperOverview = {
 export type SkipperAccount = { user_id: number; username: string; name: string; email: string; role: string; external: boolean; active: boolean; boats: { id: number; name: string }[] };
 export type SkipperRequestRow = { id: number; name: string; email: string; boat_id: number | null; boat: string; message: string; created: string };
 
+export type BoatClaimRow = { id: number; user_id: number; name: string; email: string; boat_id: number; boat: string; sail_number: string; created: string };
+export type MyBoatClaim = { id: number; boat_id: number; boat: string; sail_number: string };
+
 export const STATUS_COLOR: Record<string, string> = { pending: "yellow", accepted: "green", declined: "gray", withdrawn: "gray" };
 
 /** Sign-up tokens for people without an account live only in this browser. */

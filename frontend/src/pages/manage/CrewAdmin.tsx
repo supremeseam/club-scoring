@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, useGet, type S } from "../../api/client";
 import { useSite } from "../../components/Brand";
 import { Query, toastError, toastOk } from "../../components/bits";
-import { STATUS_COLOR, type SignupFull, type SkipperAccount, type SkipperRequestRow } from "../../lib/crew";
+import { STATUS_COLOR, type SignupFull, type BoatClaimRow, type SkipperAccount, type SkipperRequestRow } from "../../lib/crew";
 
 type BoatOpt = { value: string; label: string };
 
@@ -51,17 +51,21 @@ export default function CrewAdmin() {
   const cognito = useSite().data?.auth_mode === "cognito";
   const skippers = useGet<SkipperAccount[]>("/manage/crew/skippers");
   const requests = useGet<SkipperRequestRow[]>("/manage/crew/skipper-requests");
+  const claims = useGet<BoatClaimRow[]>("/manage/crew/boat-claims");
   const signups = useGet<SignupFull[]>("/manage/crew/signups");
   const qc = useQueryClient();
   const [tab, setTab] = useState<string | null>(null);      // null until chosen: the first tab depends on the sign-in mode
   const [approving, setApproving] = useState<number | null>(null);
   const [addBoat, setAddBoat] = useState<Record<number, string | null>>({});
-  const reload = () => Promise.all(["skippers", "skipper-requests", "signups"].map((k) => qc.invalidateQueries({ queryKey: [`/manage/crew/${k}`] })));
+  const reload = () => Promise.all(["skippers", "skipper-requests", "boat-claims", "signups"].map((k) => qc.invalidateQueries({ queryKey: [`/manage/crew/${k}`] })));
   const link = async (path: string, user_id: number, boat_id: number) => {
     try { await api(`/manage/crew/skippers/${path}`, { method: "POST", body: { user_id, boat_id } }); await reload(); } catch (e) { toastError(e); }
   };
   const reject = async (id: number) => {
     try { await api(`/manage/crew/skipper-requests/${id}/reject`, { method: "POST" }); await reload(); } catch (e) { toastError(e); }
+  };
+  const decide = async (id: number, verb: "approve" | "reject") => {
+    try { await api(`/manage/crew/boat-claims/${id}/${verb}`, { method: "POST" }); await reload(); } catch (e) { toastError(e); }
   };
   const removeSignup = async (id: number) => {
     try { await api(`/manage/crew/signups/${id}`, { method: "DELETE" }); await reload(); } catch (e) { toastError(e); }
@@ -69,9 +73,10 @@ export default function CrewAdmin() {
   return (
     <Stack>
       <Title order={2}>Crew board</Title>
-      <Tabs value={tab ?? (cognito ? "skippers" : "requests")} onChange={setTab}>
+      <Tabs value={tab ?? (cognito ? (claims.data?.length ? "claims" : "skippers") : "requests")} onChange={setTab}>
         <Tabs.List>
           {!cognito && <Tabs.Tab value="requests" rightSection={requests.data?.length ? <Badge color="red" variant="filled" size="sm">{requests.data.length}</Badge> : null}>Login requests</Tabs.Tab>}
+          {cognito && <Tabs.Tab value="claims" rightSection={claims.data?.length ? <Badge color="red" variant="filled" size="sm">{claims.data.length}</Badge> : null}>Boat claims</Tabs.Tab>}
           <Tabs.Tab value="skippers">{cognito ? "Boat links" : "Skipper logins"}</Tabs.Tab>
           <Tabs.Tab value="signups">Sign-ups</Tabs.Tab>
         </Tabs.List>
@@ -93,6 +98,29 @@ export default function CrewAdmin() {
                       </Group>
                     </Group>
                     {approving === r.id && <div style={{ marginTop: 12 }}><CreateSkipper boats={boats} request={r} onDone={() => { setApproving(null); void reload(); }} /></div>}
+                  </Card>
+                ))}
+              </Stack>
+            )}
+          </Query>
+        </Tabs.Panel>
+        <Tabs.Panel value="claims" pt="md">
+          <Query q={claims}>
+            {(rows) => rows.length === 0 ? <Text c="dimmed">No one is waiting to be linked to a boat.</Text> : (
+              <Stack>
+                <Text size="sm" c="dimmed">These members list a boat with this name on the club website. Approve only if the person really skippers or co-owns the boat: they will see crew sign-ups for it, including sailors' contact details.</Text>
+                {rows.map((c) => (
+                  <Card key={c.id} withBorder>
+                    <Group justify="space-between" align="flex-start">
+                      <div>
+                        <Text fw={700}>{c.name || c.email} <Text span c="dimmed" fw={400}>{c.email}</Text></Text>
+                        <Text size="sm">Claims: {c.boat} ({c.sail_number})</Text>
+                      </div>
+                      <Group gap="xs">
+                        <Button size="compact-sm" onClick={() => decide(c.id, "approve")}>Approve</Button>
+                        <Button size="compact-sm" variant="default" onClick={() => decide(c.id, "reject")}>Reject</Button>
+                      </Group>
+                    </Group>
                   </Card>
                 ))}
               </Stack>

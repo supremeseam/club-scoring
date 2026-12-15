@@ -26,6 +26,13 @@ Accounts made in the Django admin are `rc`; accounts made through the site are n
 4. To reset a skipper's password or disable the login, use the site admin like any other account. Linking a
    second boat, or unlinking one, is under *Skipper logins*.
 
+## Members who skipper (Cognito sign-in with a club website)
+When the club website can tell this app which boat a member lists (`MEMBER_PROFILE_URL`, see
+`docs/AUTHENTICATION.md`), a member whose boat name matches one of your boats appears under *Crew board, Boat claims*.
+**Approve** only if they really skipper or co-own the boat: approving links them, so they see that boat's crew
+sign-ups, including sailors' contact details. **Reject** if it is not theirs. The member sees "Waiting for the race
+committee" until you decide. You can still link or unlink boats by hand under *Boat links*.
+
 ## Race committee who sail
 Under *Crew board, Skipper logins* the committee lists skipper accounts and committee accounts together. Link a boat
 to a committee account and that person gets **My boat's crew** in the menu (and the red request count), limited to

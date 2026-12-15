@@ -4,7 +4,7 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
-from .auth_config import parse_auth_mode, parse_cognito_pools, parse_sign_in_links, split_list
+from .auth_config import parse_auth_mode, parse_cognito_pools, parse_https_url, parse_sign_in_links, split_list
 from .base_path import normalize_base_path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -64,6 +64,9 @@ COGNITO_SIGN_IN_URL = os.environ.get("COGNITO_SIGN_IN_URL", "")
 # different pages of the club website. When set it replaces COGNITO_SIGN_IN_URL on the sign-in screen.
 COGNITO_SIGN_IN_LINKS = parse_sign_in_links(os.environ.get("COGNITO_SIGN_IN_LINKS", ""))
 COGNITO_TOKEN_STORAGE_KEYS = split_list(os.environ.get("COGNITO_TOKEN_STORAGE_KEYS", ""))
+# Optional: the club website address that returns a signed-in member's profile as JSON {"member": {"boat": "..."}}.
+# When set, a member who lists a boat the race committee has entered is offered a claim on it (see docs/AUTHENTICATION.md).
+MEMBER_PROFILE_URL = parse_https_url(os.environ.get("MEMBER_PROFILE_URL", ""), "MEMBER_PROFILE_URL")
 CLUB_NAME = os.environ.get("CLUB_NAME", "Your Yacht Club")
 CLUB_SHORT_NAME = os.environ.get("CLUB_SHORT_NAME", "") or CLUB_NAME
 CLUB_TAGLINE = os.environ.get("CLUB_TAGLINE", "")

@@ -57,6 +57,7 @@ for its website, can let that pool sign people in instead, so a sailor has one a
 | `COGNITO_VIEWER_GROUPS` | Groups with read-only access to the committee screens (default `read-only`) |
 | `COGNITO_SIGN_IN_LINKS` | Optional `label\|address` pairs, comma separated, e.g. `Race committee\|/manage/,Members\|/members/`. When set, the sign-in screen offers each one instead of the single `COGNITO_SIGN_IN_URL`. An address is a path on this site or an `https://` address |
 | `COGNITO_TOKEN_STORAGE_KEYS` | Session-storage keys, in preference order, where that page keeps `{idToken, refreshToken, ...}` (first usable one wins) |
+| `MEMBER_PROFILE_URL` | Optional `https://` address on the club website that returns the signed-in member's profile as JSON `{"member": {"boat": "..."}}` when called with their ID token. See *Boat claims* below |
 | `CSP_CONNECT_EXTRA` | Extra address Caddy lets the page call; for token renewal set it to `https://cognito-idp.<region>.amazonaws.com` |
 
 How it works: the browser sends the person's **ID token** as `Authorization: Bearer ...` on every request. The server
@@ -70,6 +71,13 @@ Cookies and CSRF play no part, and a leftover Django session never authenticates
 - **Roles follow Cognito:** in a `COGNITO_RC_GROUPS` group means race committee, checked on every request, so removing
   the group takes effect immediately (until the token expires, the person is just crew). Everyone else is `crew`, or
   `skipper` once the committee links a boat to them (*Crew board, Boat links*); committee members can be linked too.
+- **Boat claims (optional, `MEMBER_PROFILE_URL`):** for a member's token (one carrying a `custom:member_id` claim), the first
+  request after signing in, and then at most every five minutes, asks that address for the boat the member lists. The
+  member's own ID token is sent, only to that address, which must be `https://`. If the name matches exactly one active
+  boat here (ignoring case and punctuation, and any description after a "(", "-", "," or "/"), a *pending claim* is
+  created. **Nothing is linked until the race committee approves it** under *Crew board, Boat claims*; a rejected claim
+  is not offered again. A pending claim disappears if the member stops listing the boat. If the address cannot be
+  reached nothing changes and sign-in is unaffected. Two boats with the same name make no claim.
 - **Switched off in this mode:** `/auth/login`, change password, crew self-registration, skipper login requests and
   creating or approving password skipper logins all return 404. The Django admin at `ADMIN_URL` keeps its own
   password login as a break-glass route; give it only to the people who need it.

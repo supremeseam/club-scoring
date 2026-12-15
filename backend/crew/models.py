@@ -19,6 +19,25 @@ class BoatManager(models.Model):
         constraints = [models.UniqueConstraint(fields=["user", "boat"], name="uniq_boat_manager")]
 
 
+class BoatClaim(models.Model):
+    """A signed-in member's claim to manage a boat's crew, made from the boat name on their club profile.
+    Nothing is linked until the race committee approves it (approval creates the BoatManager link)."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        APPROVED = "approved"
+        REJECTED = "rejected"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="boat_claims")
+    boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="claims")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "boat"], name="uniq_boat_claim")]
+
+
 class BoatCrewInfo(models.Model):
     """The skipper-editable, crew-related facts about a boat (everything else about a boat is race-committee data)."""
     boat = models.OneToOneField("boats.Boat", on_delete=models.CASCADE, related_name="crew_info")

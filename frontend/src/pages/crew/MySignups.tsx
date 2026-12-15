@@ -3,10 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, useGet } from "../../api/client";
 import { Query, toastError } from "../../components/bits";
-import { STATUS_COLOR, type SignupStatus } from "../../lib/crew";
+import { STATUS_COLOR, type MyBoatClaim, type SignupStatus } from "../../lib/crew";
 
 export default function MySignups() {
   const q = useGet<SignupStatus[]>("/crew/my/signups");
+  const claims = useGet<MyBoatClaim[]>("/crew/my/boat-claims");
   const qc = useQueryClient();
   const withdraw = async (id: number) => {
     try {
@@ -20,6 +21,12 @@ export default function MySignups() {
         <Title order={2}>My crew sign-ups</Title>
         <Button component={Link} to="/crew" variant="light">Crew board</Button>
       </Group>
+      {(claims.data ?? []).map((c) => (
+        <Card key={c.id} withBorder>
+          <Text fw={600}>Waiting for the race committee</Text>
+          <Text size="sm">You list {c.boat} on your club profile. Once the committee confirms you skipper it, you can manage its crew here.</Text>
+        </Card>
+      ))}
       <Query q={q}>
         {(rows) => rows.length === 0 ? <Text c="dimmed">You have not signed up for anything yet.</Text> : (
           <Stack>

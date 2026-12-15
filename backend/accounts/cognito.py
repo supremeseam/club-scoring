@@ -17,6 +17,7 @@ from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
 from ninja.errors import HttpError
 
+from .member_boats import offer_claim
 from .models import AccountProfile, ExternalIdentity
 
 log = logging.getLogger("auth")
@@ -116,7 +117,7 @@ def _role_for(user: User, groups: list) -> str:
     return "skipper" if user.managed_boats.exists() else "crew"
 
 
-def account_for(claims: dict) -> User | None:
+def account_for(claims: dict, token: str | None = None) -> User | None:
     """The local account for a verified token, created on first sign-in. Its role follows Cognito groups and boat links.
 
     None when the account has been disabled here (an administrator can switch a person off in the site admin)."""
@@ -143,6 +144,7 @@ def account_for(claims: dict) -> User | None:
     if (user.email, user.first_name) != (email, name):
         user.email, user.first_name = email, name
         user.save(update_fields=["email", "first_name"])
+    offer_claim(user, ident, claims, token)
     role = _role_for(user, groups)
     profile, _ = AccountProfile.objects.get_or_create(user=user, defaults={"role": role})
     if profile.role != role or profile.must_change_password:
@@ -160,7 +162,7 @@ def user_from_request(request) -> User | None:
     if len(parts) != 2 or parts[0].lower() != "bearer":
         return None
     try:
-        return account_for(verify_id_token(parts[1]))
+        return account_for(verify_id_token(parts[1]), parts[1])
     except TokenError as exc:
         log.info("event=cognito_token_refused reason=%s", exc)
         return None

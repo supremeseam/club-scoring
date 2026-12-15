@@ -25,6 +25,8 @@ class ExternalIdentity(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="external_identity")
     issuer = models.CharField(max_length=200)
     subject = models.CharField(max_length=200)        # the provider's permanent id for the person (Cognito "sub")
+    # When we last asked the club website which boat this person lists (see accounts/member_boats.py).
+    boats_checked_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["issuer", "subject"], name="uniq_external_identity")]

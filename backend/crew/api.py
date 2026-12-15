@@ -30,7 +30,7 @@ from accounts.models import AccountProfile, account_role
 from boats.models import Boat
 from racing.models import Race, Series
 
-from .models import (BoatCrewInfo, BoatManager, CrewPosting, CrewSignup, PublicAction, SkipperRequest, hash_token)
+from .models import (BoatClaim, BoatCrewInfo, BoatManager, CrewPosting, CrewSignup, PublicAction, SkipperRequest, hash_token)
 
 public_router = Router()
 crew_router = Router()
@@ -347,6 +347,13 @@ def my_signups(request):
     return [_signup_out(x) for x in qs]
 
 
+@crew_router.get("/my/boat-claims")
+def my_boat_claims(request):
+    """The boats this person has asked to manage and is still waiting on the race committee for."""
+    qs = BoatClaim.objects.filter(user=request.user, status="pending").select_related("boat")
+    return [{"id": c.id, "boat_id": c.boat_id, "boat": c.boat.name, "sail_number": c.boat.sail_number} for c in qs]
+
+
 @crew_router.post("/my/signups/{pk}/withdraw")
 def my_withdraw(request, pk: int):
     su = get_object_or_404(CrewSignup, pk=pk, user=request.user)
@@ -550,6 +557,36 @@ def rc_approve(request, pk: int, data: ApproveIn):
     req.save(update_fields=["status"])
     log_event("skipper_approved", request, user.get_username(), by=request.user.get_username())
     return _skipper_out(user)
+
+
+@manage_router.get("/crew/boat-claims")
+def rc_boat_claims(request):
+    qs = BoatClaim.objects.filter(status="pending").select_related("user", "boat").order_by("created_at")
+    return [{"id": c.id, "user_id": c.user_id, "name": c.user.first_name, "email": c.user.email,
+             "boat_id": c.boat_id, "boat": c.boat.name, "sail_number": c.boat.sail_number, "created": c.created_at} for c in qs]
+
+
+def _decide_claim(request, pk: int, approve: bool):
+    claim = get_object_or_404(BoatClaim.objects.select_related("user", "boat"), pk=pk, status="pending")
+    with transaction.atomic():
+        claim.status = BoatClaim.Status.APPROVED if approve else BoatClaim.Status.REJECTED
+        claim.decided_at = timezone.now()
+        claim.save(update_fields=["status", "decided_at"])
+        if approve:
+            BoatManager.objects.get_or_create(user=claim.user, boat=claim.boat)
+    log_event("boat_claim_approved" if approve else "boat_claim_rejected", request, claim.user.get_username(),
+              by=request.user.get_username())
+    return {"ok": True}
+
+
+@manage_router.post("/crew/boat-claims/{pk}/approve")
+def rc_claim_approve(request, pk: int):
+    return _decide_claim(request, pk, True)
+
+
+@manage_router.post("/crew/boat-claims/{pk}/reject")
+def rc_claim_reject(request, pk: int):
+    return _decide_claim(request, pk, False)
 
 
 @manage_router.post("/crew/skipper-requests/{pk}/reject")

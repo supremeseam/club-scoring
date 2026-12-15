@@ -28,6 +28,14 @@ def parse_cognito_pools(value: str) -> list[tuple[str, str]]:
     return pools
 
 
+def parse_https_url(value: str, name: str) -> str:
+    """An optional https address, or '' for none. The sign-in token is sent to it, so plain http is refused."""
+    value = (value or "").strip()
+    if value and not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?(/[A-Za-z0-9._~/%?=&:+-]*)?", value):
+        raise ImproperlyConfigured(f"{name} must be an https address, not {value!r}")
+    return value
+
+
 def split_list(value: str) -> list[str]:
     return [v.strip() for v in (value or "").split(",") if v.strip()]
 

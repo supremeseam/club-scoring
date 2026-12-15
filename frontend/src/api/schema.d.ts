@@ -1270,6 +1270,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/skipper/boats/{boat_id}/roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Skipper Roster
+         * @description The boat's regular crew and, for each upcoming race, who is in, who is out and what openings are posted.
+         *
+         *     Regular crew are accepted sailors who offered for the boat in general or for an opening that is not tied to one
+         *     race. A sailor accepted for one specific race is on the roster for that race only. Everyone defaults to "in";
+         *     the skipper (later the sailor) marks the races they cannot make.
+         */
+        get: operations["crew_api_skipper_roster"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/skipper/signups/{pk}/races/{race_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Skipper Race Status */
+        post: operations["crew_api_skipper_race_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew/skipper/signups/mark-seen": {
         parameters: {
             query?: never;
@@ -3112,6 +3153,11 @@ export interface components {
         };
         /** RespondIn */
         RespondIn: {
+            /** Status */
+            status: string;
+        };
+        /** RaceStatusIn */
+        RaceStatusIn: {
             /** Status */
             status: string;
         };
@@ -5102,6 +5148,51 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RespondIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_skipper_roster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boat_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_skipper_race_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: number;
+                race_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RaceStatusIn"];
             };
         };
         responses: {

@@ -19,6 +19,13 @@ export type SkipperOverview = {
   unseen: number;
   races: { id: number; label: string }[];
 };
+export type RosterCrew = { signup_id: number; name: string; email: string; phone: string; experience: string; kind: "season" | "race"; race: string };
+export type RosterRace = {
+  race_id: number; label: string; date: string; in_count: number;
+  crew: { signup_id: number; status: "in" | "out" }[];
+  openings: { id: number; role: string; spots: number; filled: number }[];
+};
+export type Roster = { crew: RosterCrew[]; races: RosterRace[] };
 export type SkipperAccount = { user_id: number; username: string; name: string; email: string; role: string; external: boolean; active: boolean; boats: { id: number; name: string }[] };
 export type SkipperRequestRow = { id: number; name: string; email: string; boat_id: number | null; boat: string; message: string; created: string };
 

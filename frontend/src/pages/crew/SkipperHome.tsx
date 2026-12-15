@@ -4,10 +4,70 @@ import { useState } from "react";
 import { api, useGet } from "../../api/client";
 import { useAuth } from "../../auth";
 import { Query, toastError, toastOk } from "../../components/bits";
-import { STATUS_COLOR, type CrewInfo, type Posting, type SignupFull, type SkipperOverview } from "../../lib/crew";
+import { STATUS_COLOR, type CrewInfo, type Posting, type Roster, type SignupFull, type SkipperOverview } from "../../lib/crew";
 
 type BoatRow = SkipperOverview["boats"][number];
 const EMPTY: Omit<Posting, "id" | "race"> = { race_id: null, role: "", spots: 1, experience: "", notes: "", is_open: true };
+
+function RosterView({ boat }: { boat: BoatRow }) {
+  const key = `/crew/skipper/boats/${boat.id}/roster`;
+  const q = useGet<Roster>(key);
+  const qc = useQueryClient();
+  const mark = async (signupId: number, raceId: number, status: "in" | "out") => {
+    try {
+      await api(`/crew/skipper/signups/${signupId}/races/${raceId}`, { method: "POST", body: { status } });
+      await qc.invalidateQueries({ queryKey: [key] });
+    } catch (e) { toastError(e); }
+  };
+  return (
+    <Query q={q}>
+      {(r) => r.crew.length === 0 && r.races.length === 0 ? (
+        <Text c="dimmed" size="sm">No crew yet. Accept a request on the Requests tab and the sailor appears here.</Text>
+      ) : (
+        <Stack gap="md">
+          <div>
+            <Text fw={600} size="sm" mb={4}>Crew ({r.crew.length})</Text>
+            {r.crew.length === 0 && <Text size="sm" c="dimmed">Nobody accepted yet.</Text>}
+            {r.crew.map((c) => (
+              <Group key={c.signup_id} gap="xs">
+                <Text size="sm" fw={500}>{c.name}</Text>
+                <Badge variant="light" color={c.kind === "season" ? "blue" : "gray"}>{c.kind === "season" ? "regular crew" : c.race}</Badge>
+                <Text size="sm" c="dimmed">{[c.email, c.phone].filter(Boolean).join(" - ")}</Text>
+              </Group>
+            ))}
+          </div>
+          {r.races.map((race) => (
+            <Card key={race.race_id} withBorder padding="sm">
+              <Group justify="space-between" mb={4}>
+                <Text fw={600} size="sm">{race.label}</Text>
+                <Badge color={race.in_count > 0 ? "green" : "gray"}>{race.in_count} sailing</Badge>
+              </Group>
+              {race.openings.map((o) => (
+                <Text key={o.id} size="sm" c={o.filled >= o.spots ? "dimmed" : "orange"}>
+                  Opening: {o.role || "Crew"}, {o.filled} of {o.spots} filled
+                </Text>
+              ))}
+              {race.crew.map((x) => {
+                const name = r.crew.find((c) => c.signup_id === x.signup_id)?.name ?? "";
+                return (
+                  <Group key={x.signup_id} justify="space-between" wrap="nowrap">
+                    <Text size="sm">{name}</Text>
+                    <Group gap="xs">
+                      <Badge color={x.status === "in" ? "green" : "red"} variant="light">{x.status === "in" ? "in" : "out"}</Badge>
+                      <Button size="compact-xs" variant="default" onClick={() => mark(x.signup_id, race.race_id, x.status === "in" ? "out" : "in")}>
+                        {x.status === "in" ? "Mark out" : "Mark in"}
+                      </Button>
+                    </Group>
+                  </Group>
+                );
+              })}
+            </Card>
+          ))}
+        </Stack>
+      )}
+    </Query>
+  );
+}
 
 function InfoForm({ boat }: { boat: BoatRow }) {
   const qc = useQueryClient();
@@ -178,7 +238,9 @@ export default function SkipperHome() {
             {o.boats.map((b) => (
               <Tabs.Panel key={b.id} value={`boat-${b.id}`} pt="md">
                 <Stack>
-                  <Title order={4}>Openings</Title>
+                  <Title order={4}>Crew roster</Title>
+                  <RosterView boat={b} />
+                  <Title order={4} mt="md">Openings</Title>
                   <PostingEditor boat={b} races={o.races} />
                   <Title order={4} mt="md">About and contact</Title>
                   <InfoForm boat={b} />

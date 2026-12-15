@@ -149,3 +149,20 @@ class CrewAlertSent(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["alert", "posting"], name="one_alert_per_posting")]
+
+
+class CrewRaceStatus(models.Model):
+    """A regular crew member's answer for one race: in (the default) or out. Lets a boat keep a season roster and
+    still know who is sailing each race."""
+
+    class Status(models.TextChoices):
+        IN = "in"
+        OUT = "out"
+
+    signup = models.ForeignKey(CrewSignup, on_delete=models.CASCADE, related_name="race_statuses")
+    race = models.ForeignKey("racing.Race", on_delete=models.CASCADE, related_name="crew_statuses")
+    status = models.CharField(max_length=3, choices=Status.choices, default=Status.IN)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["signup", "race"], name="one_status_per_signup_race")]

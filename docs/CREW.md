@@ -38,6 +38,14 @@ When the club website can tell this app which boat a member lists (`MEMBER_PROFI
 sign-ups, including sailors' contact details. **Reject** if it is not theirs. The member sees "Waiting for the race
 committee" until you decide. You can still link or unlink boats by hand under *Boat links*.
 
+## The crew roster (skippers)
+On a boat's tab in *My boat's crew*, **Crew roster** lists the sailors the skipper has accepted and, for each upcoming
+race, who is *in* and who is *out*, with any posted openings and how many are filled. A sailor accepted for the boat in
+general or for an opening that is not tied to a race is **regular crew** and counts as *in* for every race until the
+skipper marks them *out* for one. A sailor accepted for one race appears on that race only. The roster shows the next
+12 races the boat is entered in (or has an opening or accepted sailor for). Marking someone out does not yet email
+anyone or reopen the spot.
+
 ## Race committee who sail
 Under *Crew board, Skipper logins* the committee lists skipper accounts and committee accounts together. Link a boat
 to a committee account and that person gets **My boat's crew** in the menu (and the red request count), limited to

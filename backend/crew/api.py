@@ -28,11 +28,11 @@ from accounts.ip import client_ip
 from accounts.cognito import require_password_mode
 from accounts.models import AccountProfile, account_role
 from boats.models import Boat
-from racing.models import Race, Series
+from racing.models import Race, Series, SeriesEntry
 
 from . import alerts
-from .models import (BoatClaim, BoatCrewInfo, BoatManager, CrewAlert, CrewPosting, CrewSignup, PublicAction,
-                     SkipperRequest, hash_token)
+from .models import (BoatClaim, BoatCrewInfo, BoatManager, CrewAlert, CrewPosting, CrewRaceStatus, CrewSignup,
+                     PublicAction, SkipperRequest, hash_token)
 
 public_router = Router()
 crew_router = Router()
@@ -166,6 +166,10 @@ class AlertIn(Schema):
 class AlertTokenIn(Schema):
     email: str = Field(max_length=254)
     token: str = Field(max_length=100)
+
+
+class RaceStatusIn(Schema):
+    status: str = Field(pattern="^(in|out)$")
 
 
 class RespondIn(Schema):
@@ -543,6 +547,58 @@ def skipper_respond(request, pk: int, data: RespondIn):
     su = get_object_or_404(CrewSignup.objects.filter(boat__managers__user=request.user).distinct(), pk=pk)
     su.status, su.seen_by_skipper = data.status, True
     su.save(update_fields=["status", "seen_by_skipper"])
+    return {"ok": True}
+
+
+ROSTER_RACES = 12
+
+
+@skipper_router.get("/skipper/boats/{boat_id}/roster")
+def skipper_roster(request, boat_id: int):
+    """The boat's regular crew and, for each upcoming race, who is in, who is out and what openings are posted.
+
+    Regular crew are accepted sailors who offered for the boat in general or for an opening that is not tied to one
+    race. A sailor accepted for one specific race is on the roster for that race only. Everyone defaults to "in";
+    the skipper (later the sailor) marks the races they cannot make."""
+    boat = _my_boat(request.user, boat_id)
+    accepted = list(CrewSignup.objects.filter(boat=boat, status="accepted").select_related("race", "race__series"))
+    season = [su for su in accepted if su.race_id is None]
+    entered = SeriesEntry.objects.filter(boat=boat, in_series=True).values("series_id")
+    race_ids = {su.race_id for su in accepted if su.race_id}
+    race_ids |= set(boat.crew_postings.filter(is_open=True, race__isnull=False).values_list("race_id", flat=True))
+    races = (_upcoming_races().filter(Q(series_id__in=entered) | Q(pk__in=race_ids))
+             .order_by("date", "number").distinct())[:ROSTER_RACES]
+    races = list(races)
+    explicit = {(x.signup_id, x.race_id): x.status for x in CrewRaceStatus.objects.filter(
+        signup__in=accepted, race__in=races)}
+    postings = list(boat.crew_postings.filter(is_open=True, race__in=races))
+    filled = _filled(postings)
+    out_races = []
+    for r in races:
+        rows = []
+        for su in accepted:
+            if su.race_id not in (None, r.id):
+                continue
+            rows.append({"signup_id": su.id, "status": explicit.get((su.id, r.id), "in")})
+        openings = [{"id": p.id, "role": p.role, "spots": p.spots, "filled": filled[p.id]}
+                    for p in postings if p.race_id == r.id]
+        out_races.append({"race_id": r.id, "label": _race_label(r), "date": r.date, "crew": rows,
+                          "in_count": sum(1 for x in rows if x["status"] == "in"), "openings": openings})
+    return {"crew": [{"signup_id": su.id, "name": su.name, "email": su.email, "phone": su.phone,
+                      "experience": su.experience, "kind": "season" if su.race_id is None else "race",
+                      "race": _race_label(su.race) if su.race else ""} for su in accepted],
+            "races": out_races}
+
+
+@skipper_router.post("/skipper/signups/{pk}/races/{race_id}")
+def skipper_race_status(request, pk: int, race_id: int, data: RaceStatusIn):
+    su = get_object_or_404(CrewSignup.objects.filter(boat__managers__user=request.user, status="accepted").distinct(),
+                           pk=pk)
+    if su.race_id not in (None, race_id):
+        raise HttpError(422, "This sailor is only crewing a different race")
+    race = get_object_or_404(_upcoming_races(), pk=race_id)
+    CrewRaceStatus.objects.update_or_create(signup=su, race=race, defaults={"status": data.status})
+    log_event("crew_race_status", request, boat=su.boat_id, race=race.id, status=data.status)
     return {"ok": True}
 
 

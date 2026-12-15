@@ -10,6 +10,45 @@ import { saveToken, STATUS_COLOR, type Board, type Options, type Posting, type S
 
 type Target = { posting_id?: number; boat_id?: number; race_id?: number; label: string };
 
+function AlertSignup() {
+  const opts = useGet<Options>("/crew/options");
+  const [f, setF] = useState({ name: "", email: "", website: "" });
+  const [state, setState] = useState<"idle" | "busy" | "sent">("idle");
+  if (!opts.data?.alerts_enabled) return null;
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setState("busy");
+    try {
+      await api("/auth/csrf");
+      await api("/crew/alerts", { method: "POST", body: f });
+      setState("sent");
+    } catch (ex) {
+      setState("idle");
+      toastError(ex);
+    }
+  };
+  return (
+    <Card withBorder>
+      <Title order={5}>Get an email when a boat needs crew</Title>
+      {state === "sent" ? (
+        <Alert color="green" mt="xs">Check your email and click the link to confirm. Nothing is sent until you do.</Alert>
+      ) : (
+        <form onSubmit={submit}>
+          <Text size="sm" c="dimmed" mb="xs">We email you when a skipper posts an opening for a race you have not already signed up for. One click stops them.</Text>
+          <Group align="flex-end">
+            <TextInput label="Your name" maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.currentTarget.value })} />
+            <TextInput label="Email" type="email" required maxLength={254} value={f.email} onChange={(e) => setF({ ...f, email: e.currentTarget.value })} />
+            <div style={{ position: "absolute", left: "-9999px" }} aria-hidden="true">
+              <input tabIndex={-1} autoComplete="off" name="website" value={f.website} onChange={(e) => setF({ ...f, website: e.currentTarget.value })} />
+            </div>
+            <Button type="submit" loading={state === "busy"}>Email me</Button>
+          </Group>
+        </form>
+      )}
+    </Card>
+  );
+}
+
 function SignupModal({ target, onClose }: { target: Target; onClose: () => void }) {
   const { user } = useAuth();
   const opts = useGet<Options>("/crew/options");
@@ -164,6 +203,7 @@ export default function CrewBoard() {
         </Group>
       </Group>
       {user?.role === "crew" && <MyRequests />}
+      <AlertSignup />
       <Query q={board}>
         {(b) => (
           <>

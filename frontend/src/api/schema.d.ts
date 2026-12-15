@@ -1113,6 +1113,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Alert Subscribe
+         * @description Ask for an email when a boat needs crew. Nothing is sent until the address confirms through a link.
+         */
+        post: operations["crew_api_alert_subscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/alerts/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Alert Confirm */
+        post: operations["crew_api_alert_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/alerts/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Alert Unsubscribe */
+        post: operations["crew_api_alert_unsubscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew/skipper/overview": {
         parameters: {
             query?: never;
@@ -2976,6 +3030,28 @@ export interface components {
              */
             website: string;
         };
+        /** AlertIn */
+        AlertIn: {
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Email */
+            email: string;
+            /**
+             * Website
+             * @default
+             */
+            website: string;
+        };
+        /** AlertTokenIn */
+        AlertTokenIn: {
+            /** Email */
+            email: string;
+            /** Token */
+            token: string;
+        };
         /** InfoIn */
         InfoIn: {
             /**
@@ -4808,6 +4884,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_alert_subscribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_alert_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertTokenIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_alert_unsubscribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertTokenIn"];
             };
         };
         responses: {

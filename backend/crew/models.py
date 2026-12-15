@@ -126,3 +126,26 @@ class PublicAction(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["kind", "ip_hash", "created_at"])]
+
+
+class CrewAlert(models.Model):
+    """A sailor who asked to be emailed when a boat posts a crew opening for a race.
+
+    The address only receives alerts after the sailor clicks the link in a confirmation email, so nobody can
+    sign someone else up. Confirm and unsubscribe links carry an HMAC of the address (see crew/alerts.py), so no
+    secret is stored here."""
+    email = models.EmailField(unique=True)
+    name = models.CharField(max_length=80, blank=True)
+    confirmed = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class CrewAlertSent(models.Model):
+    """One alert email per sailor per posting, so editing a posting never emails the same person twice."""
+    alert = models.ForeignKey(CrewAlert, on_delete=models.CASCADE, related_name="sent")
+    posting = models.ForeignKey(CrewPosting, on_delete=models.CASCADE, related_name="alerts_sent")
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["alert", "posting"], name="one_alert_per_posting")]

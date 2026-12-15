@@ -30,7 +30,9 @@ from accounts.models import AccountProfile, account_role
 from boats.models import Boat
 from racing.models import Race, Series
 
-from .models import (BoatClaim, BoatCrewInfo, BoatManager, CrewPosting, CrewSignup, PublicAction, SkipperRequest, hash_token)
+from . import alerts
+from .models import (BoatClaim, BoatCrewInfo, BoatManager, CrewAlert, CrewPosting, CrewSignup, PublicAction,
+                     SkipperRequest, hash_token)
 
 public_router = Router()
 crew_router = Router()
@@ -38,7 +40,7 @@ skipper_router = Router()
 manage_router = Router()
 
 # anonymous writes allowed per address per hour
-LIMITS = {"signup": 6, "skipper_req": 3, "register": 3}
+LIMITS = {"signup": 6, "skipper_req": 3, "register": 3, "alert": 5}
 MAX_PENDING_PER_BOAT = 40
 
 
@@ -155,6 +157,17 @@ class PostingIn(Schema):
     is_open: bool = True
 
 
+class AlertIn(Schema):
+    name: str = Field("", max_length=80)
+    email: str = Field(max_length=254)
+    website: str = Field("", max_length=200)
+
+
+class AlertTokenIn(Schema):
+    email: str = Field(max_length=254)
+    token: str = Field(max_length=100)
+
+
 class RespondIn(Schema):
     status: str = Field(pattern="^(pending|accepted|declined)$")
 
@@ -228,7 +241,8 @@ def options(request):
     registered = Boat.objects.filter(managers__isnull=False).distinct().order_by("name")
     return {"boats": list(registered.values("id", "name", "sail_number")),       # boats with a skipper login
             "all_boats": list(Boat.objects.order_by("name").values("id", "name", "sail_number")),
-            "races": [{"id": r.id, "label": _race_label(r)} for r in _upcoming_races().order_by("date")]}
+            "races": [{"id": r.id, "label": _race_label(r)} for r in _upcoming_races().order_by("date")],
+            "alerts_enabled": alerts.enabled()}
 
 
 # ---- public: sign up to crew --------------------------------------------------------------------------------
@@ -340,6 +354,58 @@ def register_crew(request, data: RegisterIn):
     return {"ok": True}
 
 
+# ---- public: crew alerts by email ---------------------------------------------------------------------------
+@public_router.post("/alerts")
+def alert_subscribe(request, data: AlertIn):
+    """Ask for an email when a boat needs crew. Nothing is sent until the address confirms through a link."""
+    _csrf(request)
+    if not alerts.enabled():
+        raise HttpError(503, "Crew alerts are not switched on yet")
+    if data.website.strip():
+        return {"ok": True}
+    email = _clean_email(data.email).lower()
+    _rate_limit(request, "alert")
+    alert, _ = CrewAlert.objects.get_or_create(email=email, defaults={"name": data.name.strip()[:80]})
+    if data.name.strip():
+        alert.name = data.name.strip()[:80]
+    if alert.confirmed and alert.active:
+        alert.save(update_fields=["name"])           # already on the list: say nothing different to the caller
+        return {"ok": True}
+    alert.active = True
+    alert.save(update_fields=["name", "active"])
+    alerts.send_confirmation(alert)
+    log_event("crew_alert_requested", request)
+    return {"ok": True}
+
+
+def _alert_for(data: AlertTokenIn, purpose: str) -> CrewAlert:
+    email = data.email.strip().lower()
+    alert = CrewAlert.objects.filter(email=email).first()
+    if alert is None or not alerts.token_ok(purpose, email, data.token):
+        raise HttpError(404, "This link is not valid")
+    return alert
+
+
+@public_router.post("/alerts/confirm")
+def alert_confirm(request, data: AlertTokenIn):
+    _csrf(request)
+    alert = _alert_for(data, "confirm")
+    alert.confirmed, alert.active = True, True
+    alert.save(update_fields=["confirmed", "active"])
+    log_event("crew_alert_confirmed", request)
+    return {"ok": True}
+
+
+@public_router.post("/alerts/unsubscribe")
+def alert_unsubscribe(request, data: AlertTokenIn):
+    _csrf(request)
+    alert = _alert_for(data, "unsubscribe")
+    alert.active = False
+    alert.save(update_fields=["active"])
+    log_event("crew_alert_stopped", request)
+    return {"ok": True}
+
+
 # ---- crew account ---------------------------------------------------------------------------------------------
 @crew_router.get("/my/signups")
 def my_signups(request):
@@ -428,7 +494,9 @@ def skipper_add_posting(request, boat_id: int, data: PostingIn):
     boat = _my_boat(request.user, boat_id)
     if boat.crew_postings.count() >= 30:
         raise HttpError(409, "That is a lot of postings. Close some first.")
-    return _posting_out(_apply_posting(CrewPosting(boat=boat), data))
+    posting = _apply_posting(CrewPosting(boat=boat), data)
+    alerts.notify_posting_later(posting)
+    return _posting_out(posting)
 
 
 def _my_posting(user, pk: int) -> CrewPosting:
@@ -437,7 +505,12 @@ def _my_posting(user, pk: int) -> CrewPosting:
 
 @skipper_router.put("/skipper/postings/{pk}")
 def skipper_edit_posting(request, pk: int, data: PostingIn):
-    return _posting_out(_apply_posting(_my_posting(request.user, pk), data))
+    posting = _my_posting(request.user, pk)
+    was = (posting.race_id, posting.is_open)
+    posting = _apply_posting(posting, data)
+    if (posting.race_id, posting.is_open) != was:        # a new race or a reopened posting; plain wording edits stay quiet
+        alerts.notify_posting_later(posting)
+    return _posting_out(posting)
 
 
 @skipper_router.delete("/skipper/postings/{pk}")

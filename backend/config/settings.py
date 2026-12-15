@@ -67,6 +67,12 @@ COGNITO_TOKEN_STORAGE_KEYS = split_list(os.environ.get("COGNITO_TOKEN_STORAGE_KE
 # Optional: the club website address that returns a signed-in member's profile as JSON {"member": {"boat": "..."}}.
 # When set, a member who lists a boat the race committee has entered is offered a claim on it (see docs/AUTHENTICATION.md).
 MEMBER_PROFILE_URL = parse_https_url(os.environ.get("MEMBER_PROFILE_URL", ""), "MEMBER_PROFILE_URL")
+
+# Crew alerts: emails to sailors who asked to hear about crew openings. Off unless CREW_MAIL_FROM is set.
+# Sent through Amazon SES using the server's own AWS role (no keys in .env).
+CREW_MAIL_FROM = os.environ.get("CREW_MAIL_FROM", "").strip()
+CREW_MAIL_REGION = os.environ.get("CREW_MAIL_REGION", "us-west-2").strip()
+CREW_MAIL_REPLY_TO = os.environ.get("CREW_MAIL_REPLY_TO", "").strip()
 CLUB_NAME = os.environ.get("CLUB_NAME", "Your Yacht Club")
 CLUB_SHORT_NAME = os.environ.get("CLUB_SHORT_NAME", "") or CLUB_NAME
 CLUB_TAGLINE = os.environ.get("CLUB_TAGLINE", "")

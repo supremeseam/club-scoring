@@ -48,9 +48,25 @@ site, email or phone).
 
 ## Notifications
 
-In the app only: a skipper sees a red count in the header and on the *Requests* tab until they respond or press
-*Mark all as seen*. No email is sent. (Adding email later means choosing a sender service; nothing in the data
-model prevents it.)
+In the app: a skipper sees a red count in the header and on the *Requests* tab until they respond or press
+*Mark all as seen*.
+
+### Crew alerts by email
+Sailors can ask, on the crew board, to be emailed when a boat posts that it needs crew for a **specific race**
+(postings for "any race" send nothing). Rules:
+
+- The address is asked to **confirm** through a link first; until then nothing is sent.
+- A sailor already signed up for that race (on any boat, not withdrawn or declined) is **not** emailed.
+- Each sailor gets at most **one** email per posting. Changing the wording of a posting does not resend it; changing
+  its race or reopening it does.
+- The email names the boat, race, position and the skipper's note, with a link to the crew board and a link that
+  stops the alerts. It never contains anyone's phone or email.
+- At most 300 sailors are emailed per posting.
+
+Switch it on by setting `CREW_MAIL_FROM` (see `.env.example`). It sends through Amazon SES with the server's own AWS
+role, so the role needs `ses:SendEmail` on the sender identity, and SES must be out of the sandbox before strangers
+can receive mail. With `CREW_MAIL_FROM` empty the sign-up form is hidden and nothing is sent. `PUBLIC_URL` must be the
+address people use (including a `/results` prefix if the app lives under one) because the email links use it.
 
 ## Abuse protection
 

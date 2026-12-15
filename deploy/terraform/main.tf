@@ -183,11 +183,12 @@ resource "aws_instance" "server" {
   iam_instance_profile        = aws_iam_instance_profile.server.name
   associate_public_ip_address = true
 
-  # IMDSv2 only, one hop: containers can't reach the instance's credentials (Litestream runs on the host network).
+  # IMDSv2 only. Two hops lets the app container use the instance role, which it needs to send crew-alert email
+  # through SES (the role may only read/write the backup bucket and send from one SES identity).
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
-    http_put_response_hop_limit = 1
+    http_put_response_hop_limit = 2
   }
 
   root_block_device {

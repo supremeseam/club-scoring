@@ -50,11 +50,39 @@ class BoatCrewInfo(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class OutsideEvent(models.Model):
+    """A race or regatta hosted by another club, imported from the channel schedule on the club website.
+    It is not scored here; it only gives boats and crew something to line up on."""
+    date = models.DateField()
+    club = models.CharField(max_length=20, blank=True)
+    title = models.CharField(max_length=200)
+    source_key = models.CharField(max_length=300, unique=True)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["date", "club", "title"]
+
+    def label(self) -> str:
+        return f"{self.club}: {self.title} ({self.date:%b %d})" if self.club else f"{self.title} ({self.date:%b %d})"
+
+
+class BoatEvent(models.Model):
+    """The boat's skipper says it is entering this outside event."""
+    boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="entered_events")
+    event = models.ForeignKey(OutsideEvent, on_delete=models.CASCADE, related_name="boats")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["boat", "event"], name="one_entry_per_boat_event")]
+
+
 class CrewPosting(models.Model):
     """An open position. race=None means "any race this season"."""
     boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="crew_postings")
     race = models.ForeignKey("racing.Race", null=True, blank=True, on_delete=models.CASCADE,
                              related_name="crew_postings")
+    event = models.ForeignKey("crew.OutsideEvent", null=True, blank=True, on_delete=models.CASCADE,
+                              related_name="crew_postings")
+    auto = models.BooleanField(default=False, help_text="Opened automatically when regular crew could not sail")
     role = models.CharField(max_length=60, blank=True, help_text="e.g. Trimmer, Bow, Tactician")
     spots = models.PositiveSmallIntegerField(default=1)
     experience = models.CharField(max_length=120, blank=True)
@@ -82,6 +110,8 @@ class CrewSignup(models.Model):
     posting = models.ForeignKey(CrewPosting, null=True, blank=True, on_delete=models.CASCADE, related_name="signups")
     boat = models.ForeignKey("boats.Boat", null=True, blank=True, on_delete=models.CASCADE, related_name="crew_signups")
     race = models.ForeignKey("racing.Race", null=True, blank=True, on_delete=models.CASCADE, related_name="crew_signups")
+    event = models.ForeignKey("crew.OutsideEvent", null=True, blank=True, on_delete=models.CASCADE,
+                              related_name="crew_signups")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                              related_name="crew_signups")
     name = models.CharField(max_length=80)
@@ -152,17 +182,40 @@ class CrewAlertSent(models.Model):
 
 
 class CrewRaceStatus(models.Model):
-    """A regular crew member's answer for one race: in (the default) or out. Lets a boat keep a season roster and
-    still know who is sailing each race."""
+    """A regular crew member's answer for one race or outside event.
+
+    No row means "not asked yet", which counts as in. A row is made when the sailor is emailed the week before
+    (waiting), and becomes in or out when they answer, or out when the deadline passes with no answer."""
 
     class Status(models.TextChoices):
         IN = "in"
         OUT = "out"
+        WAITING = "waiting"
+
+    class Source(models.TextChoices):
+        SKIPPER = "skipper"
+        CREW = "crew"
+        TIMEOUT = "timeout"
+        ASKED = "asked"
 
     signup = models.ForeignKey(CrewSignup, on_delete=models.CASCADE, related_name="race_statuses")
-    race = models.ForeignKey("racing.Race", on_delete=models.CASCADE, related_name="crew_statuses")
-    status = models.CharField(max_length=3, choices=Status.choices, default=Status.IN)
+    race = models.ForeignKey("racing.Race", null=True, blank=True, on_delete=models.CASCADE,
+                             related_name="crew_statuses")
+    event = models.ForeignKey(OutsideEvent, null=True, blank=True, on_delete=models.CASCADE,
+                              related_name="crew_statuses")
+    status = models.CharField(max_length=7, choices=Status.choices, default=Status.IN)
+    source = models.CharField(max_length=7, choices=Source.choices, default=Source.SKIPPER)
+    asked_at = models.DateTimeField(null=True, blank=True)
+    nudged_at = models.DateTimeField(null=True, blank=True)
+    released = models.BooleanField(default=False)          # the spot was opened to others
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["signup", "race"], name="one_status_per_signup_race")]
+        constraints = [
+            models.UniqueConstraint(fields=["signup", "race"], condition=models.Q(race__isnull=False),
+                                    name="one_status_per_signup_race"),
+            models.UniqueConstraint(fields=["signup", "event"], condition=models.Q(event__isnull=False),
+                                    name="one_status_per_signup_event"),
+            models.CheckConstraint(condition=models.Q(race__isnull=False) ^ models.Q(event__isnull=False),
+                                   name="status_has_one_target"),
+        ]

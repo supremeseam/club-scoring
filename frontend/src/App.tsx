@@ -18,6 +18,7 @@ import BoatPage from "./pages/public/BoatPage";
 import CrewBoard from "./pages/public/CrewBoard";
 import CrewAlerts from "./pages/public/CrewAlerts";
 import CrewJoin from "./pages/public/CrewJoin";
+import CrewRsvp from "./pages/public/CrewRsvp";
 import ChangePassword from "./pages/public/ChangePassword";
 import Login from "./pages/public/Login";
 import PresentPage from "./pages/public/PresentPage";
@@ -136,6 +137,7 @@ export default function App() {
             <Route path="/crew" element={<CrewBoard />} />
             <Route path="/crew/join" element={<CrewJoin />} />
             <Route path="/crew/alerts" element={<CrewAlerts />} />
+            <Route path="/crew/rsvp" element={<CrewRsvp />} />
             <Route path="/crew/my" element={<RequireEditor role="crew"><MySignups /></RequireEditor>} />
             <Route path="/skipper" element={<RequireEditor role={["skipper", ...COMMITTEE]}><SkipperHome /></RequireEditor>} />
             <Route path="/manage/crew" element={<RequireEditor role={["rc", "viewer"]}><CrewAdmin /></RequireEditor>} />

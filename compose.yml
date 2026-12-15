@@ -17,6 +17,21 @@ services:
     expose: ["8000"]
     logging: {driver: json-file, options: {max-size: "10m", max-file: "5"}}   # keeps the auth audit log, bounded
 
+  # Hourly crew-board job: week-before "can you sail?" emails, reminders, opening unanswered spots, and refreshing
+  # other clubs' events. Same image and settings as the app; it does nothing visible if crew email is switched off.
+  scheduler:
+    build: { context: ., dockerfile: deploy/Dockerfile.backend }
+    env_file: [.env]
+    environment:
+      DATA_DIR: /data
+    entrypoint: ["sh", "-c"]
+    command: ["sleep 90; while true; do python manage.py crew_cron || true; sleep 3600; done"]
+    volumes:
+      - data:/data
+    depends_on: [app]
+    restart: unless-stopped
+    logging: {driver: json-file, options: {max-size: "5m", max-file: "3"}}
+
   caddy:
     build: { context: ., dockerfile: deploy/Dockerfile.frontend, args: { BASE_PATH: "${BASE_PATH:-}" } }
     env_file: [.env]

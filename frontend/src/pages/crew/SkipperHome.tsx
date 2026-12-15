@@ -4,18 +4,18 @@ import { useState } from "react";
 import { api, useGet } from "../../api/client";
 import { useAuth } from "../../auth";
 import { Query, toastError, toastOk } from "../../components/bits";
-import { STATUS_COLOR, type CrewInfo, type Posting, type Roster, type SignupFull, type SkipperOverview } from "../../lib/crew";
+import { STATUS_COLOR, type CrewInfo, type EventEntry, type Posting, type Roster, type SignupFull, type SkipperOverview } from "../../lib/crew";
 
 type BoatRow = SkipperOverview["boats"][number];
-const EMPTY: Omit<Posting, "id" | "race"> = { race_id: null, role: "", spots: 1, experience: "", notes: "", is_open: true };
+const EMPTY: Omit<Posting, "id" | "race"> = { race_id: null, event_id: null, role: "", spots: 1, experience: "", notes: "", is_open: true };
 
 function RosterView({ boat }: { boat: BoatRow }) {
   const key = `/crew/skipper/boats/${boat.id}/roster`;
   const q = useGet<Roster>(key);
   const qc = useQueryClient();
-  const mark = async (signupId: number, raceId: number, status: "in" | "out") => {
+  const mark = async (signupId: number, target: string, status: "in" | "out") => {
     try {
-      await api(`/crew/skipper/signups/${signupId}/races/${raceId}`, { method: "POST", body: { status } });
+      await api(`/crew/skipper/signups/${signupId}/targets/${target}`, { method: "POST", body: { status } });
       await qc.invalidateQueries({ queryKey: [key] });
     } catch (e) { toastError(e); }
   };
@@ -37,14 +37,14 @@ function RosterView({ boat }: { boat: BoatRow }) {
             ))}
           </div>
           {r.races.map((race) => (
-            <Card key={race.race_id} withBorder padding="sm">
+            <Card key={race.key} withBorder padding="sm">
               <Group justify="space-between" mb={4}>
                 <Text fw={600} size="sm">{race.label}</Text>
                 <Badge color={race.in_count > 0 ? "green" : "gray"}>{race.in_count} sailing</Badge>
               </Group>
               {race.openings.map((o) => (
                 <Text key={o.id} size="sm" c={o.filled >= o.spots ? "dimmed" : "orange"}>
-                  Opening: {o.role || "Crew"}, {o.filled} of {o.spots} filled
+                  Opening{o.auto ? " (a regular could not sail)" : ""}: {o.role || "Crew"}, {o.filled} of {o.spots} filled
                 </Text>
               ))}
               {race.crew.map((x) => {
@@ -53,8 +53,10 @@ function RosterView({ boat }: { boat: BoatRow }) {
                   <Group key={x.signup_id} justify="space-between" wrap="nowrap">
                     <Text size="sm">{name}</Text>
                     <Group gap="xs">
-                      <Badge color={x.status === "in" ? "green" : "red"} variant="light">{x.status === "in" ? "in" : "out"}</Badge>
-                      <Button size="compact-xs" variant="default" onClick={() => mark(x.signup_id, race.race_id, x.status === "in" ? "out" : "in")}>
+                      <Badge color={x.status === "in" ? "green" : x.status === "waiting" ? "yellow" : "red"} variant="light">
+                        {x.status === "waiting" ? "asked, no answer yet" : x.status === "out" && x.answered_by === "timeout" ? "out (no answer)" : x.status}
+                      </Badge>
+                      <Button size="compact-xs" variant="default" onClick={() => mark(x.signup_id, race.key, x.status === "in" ? "out" : "in")}>
                         {x.status === "in" ? "Mark out" : "Mark in"}
                       </Button>
                     </Group>
@@ -63,6 +65,29 @@ function RosterView({ boat }: { boat: BoatRow }) {
               })}
             </Card>
           ))}
+        </Stack>
+      )}
+    </Query>
+  );
+}
+
+function EventEntries({ boat }: { boat: BoatRow }) {
+  const key = `/crew/skipper/boats/${boat.id}/events`;
+  const q = useGet<EventEntry[]>(key);
+  const qc = useQueryClient();
+  const toggle = async (e: EventEntry) => {
+    try {
+      await api(`/crew/skipper/boats/${boat.id}/events/${e.id}`, { method: "POST", body: { entered: !e.entered } });
+      await qc.invalidateQueries({ queryKey: [key] });
+      await qc.invalidateQueries({ queryKey: [`/crew/skipper/boats/${boat.id}/roster`] });
+    } catch (ex) { toastError(ex); }
+  };
+  return (
+    <Query q={q}>
+      {(events) => events.length === 0 ? <Text size="sm" c="dimmed">No other-club events are listed yet.</Text> : (
+        <Stack gap={4}>
+          <Text size="sm" c="dimmed">Tick the other-club races and regattas {boat.name} is entering. They then appear on your roster, and your regular crew get asked about them.</Text>
+          {events.map((e) => <Checkbox key={e.id} label={e.label} checked={e.entered} onChange={() => toggle(e)} />)}
         </Stack>
       )}
     </Query>
@@ -97,14 +122,14 @@ function InfoForm({ boat }: { boat: BoatRow }) {
   );
 }
 
-function PostingEditor({ boat, races }: { boat: BoatRow; races: SkipperOverview["races"] }) {
+function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperOverview["races"]; events: SkipperOverview["events"] }) {
   const qc = useQueryClient();
   const [v, setV] = useState({ ...EMPTY });
   const [editing, setEditing] = useState<number | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["/crew/skipper/overview"] });
   const startEdit = (p: Posting) => {
     setEditing(p.id);
-    setV({ race_id: p.race_id, role: p.role, spots: p.spots, experience: p.experience, notes: p.notes, is_open: p.is_open ?? true });
+    setV({ race_id: p.race_id, event_id: p.event_id ?? null, role: p.role, spots: p.spots, experience: p.experience, notes: p.notes, is_open: p.is_open ?? true });
   };
   const cancel = () => { setEditing(null); setV({ ...EMPTY }); };
   const add = async () => {
@@ -117,7 +142,7 @@ function PostingEditor({ boat, races }: { boat: BoatRow; races: SkipperOverview[
   };
   const toggle = async (p: Posting) => {
     try {
-      await api(`/crew/skipper/postings/${p.id}`, { method: "PUT", body: { race_id: p.race_id, role: p.role, spots: p.spots, experience: p.experience, notes: p.notes, is_open: !p.is_open } });
+      await api(`/crew/skipper/postings/${p.id}`, { method: "PUT", body: { race_id: p.race_id, event_id: p.event_id ?? null, role: p.role, spots: p.spots, experience: p.experience, notes: p.notes, is_open: !p.is_open } });
       await refresh();
     } catch (e) { toastError(e); }
   };
@@ -146,8 +171,11 @@ function PostingEditor({ boat, races }: { boat: BoatRow; races: SkipperOverview[
       <Card withBorder>
         <Text fw={600} mb="xs">{editing ? "Edit opening" : "Add an opening"}</Text>
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          <Select label="For" clearable placeholder="Any race this season" value={v.race_id ? String(v.race_id) : null}
-            onChange={(x) => setV({ ...v, race_id: x ? Number(x) : null })} data={races.map((r) => ({ value: String(r.id), label: r.label }))} />
+          <Select label="For" clearable searchable placeholder="Any race this season"
+            value={v.race_id ? `race-${v.race_id}` : v.event_id ? `event-${v.event_id}` : null}
+            onChange={(x) => setV({ ...v, race_id: x?.startsWith("race-") ? Number(x.slice(5)) : null, event_id: x?.startsWith("event-") ? Number(x.slice(6)) : null })}
+            data={[{ group: "Our races", items: races.map((r) => ({ value: `race-${r.id}`, label: r.label })) },
+                   { group: "Other clubs' events", items: events.map((e) => ({ value: `event-${e.id}`, label: e.label })) }]} />
           <TextInput label="Position" placeholder="Trimmer, bow, tactician..." maxLength={60} value={v.role} onChange={(e) => setV({ ...v, role: e.currentTarget.value })} />
           <NumberInput label="Spots" min={1} max={20} value={v.spots} onChange={(x) => setV({ ...v, spots: Number(x) || 1 })} />
           <TextInput label="Experience wanted" maxLength={120} value={v.experience} onChange={(e) => setV({ ...v, experience: e.currentTarget.value })} />
@@ -241,7 +269,9 @@ export default function SkipperHome() {
                   <Title order={4}>Crew roster</Title>
                   <RosterView boat={b} />
                   <Title order={4} mt="md">Openings</Title>
-                  <PostingEditor boat={b} races={o.races} />
+                  <PostingEditor boat={b} races={o.races} events={o.events} />
+                  <Title order={4} mt="md">Other clubs' events</Title>
+                  <EventEntries boat={b} />
                   <Title order={4} mt="md">About and contact</Title>
                   <InfoForm boat={b} />
                 </Stack>

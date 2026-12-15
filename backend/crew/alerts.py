@@ -71,6 +71,9 @@ def send_confirmation(alert: CrewAlert) -> bool:
 
 
 def _race_text(p: CrewPosting) -> str:
+    if p.event_id:
+        e = p.event
+        return f"{e.club + ': ' if e.club else ''}{e.title}, {e.date:%A %B %d}"
     r = p.race
     return f"{r.series.name}, race {r.number}, {r.date:%A %B %d}"
 
@@ -92,9 +95,10 @@ def _body(alert: CrewAlert, p: CrewPosting) -> str:
 
 def recipients_for(p: CrewPosting):
     """Confirmed, active alert subscribers not already signed up for this posting's race and not yet emailed."""
-    if p.race_id is None or not p.is_open:
+    if (p.race_id is None and p.event_id is None) or not p.is_open:
         return []
-    taken = {e.lower() for e in CrewSignup.objects.filter(race_id=p.race_id)
+    target = {"race_id": p.race_id} if p.race_id else {"event_id": p.event_id}
+    taken = {e.lower() for e in CrewSignup.objects.filter(**target)
              .exclude(status__in=[CrewSignup.Status.WITHDRAWN, CrewSignup.Status.DECLINED])
              .values_list("email", flat=True)}
     already = set(CrewAlertSent.objects.filter(posting=p).values_list("alert_id", flat=True))
@@ -106,7 +110,7 @@ def notify_posting(posting_id: int) -> int:
     """Email everyone who should hear about this posting. Returns how many were sent."""
     if not enabled():
         return 0
-    p = CrewPosting.objects.select_related("boat", "race", "race__series").filter(pk=posting_id).first()
+    p = CrewPosting.objects.select_related("boat", "race", "race__series", "event").filter(pk=posting_id).first()
     if p is None:
         return 0
     sent = 0
@@ -125,7 +129,7 @@ def notify_posting(posting_id: int) -> int:
 
 def notify_posting_later(posting: CrewPosting) -> None:
     """Send in the background after the request is saved, so a slow mail service never slows the skipper down."""
-    if not enabled() or posting.race_id is None or not posting.is_open:
+    if not enabled() or (posting.race_id is None and posting.event_id is None) or not posting.is_open:
         return
     from django.db import transaction
     pk = posting.pk

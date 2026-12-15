@@ -38,13 +38,33 @@ When the club website can tell this app which boat a member lists (`MEMBER_PROFI
 sign-ups, including sailors' contact details. **Reject** if it is not theirs. The member sees "Waiting for the race
 committee" until you decide. You can still link or unlink boats by hand under *Boat links*.
 
-## The crew roster (skippers)
-On a boat's tab in *My boat's crew*, **Crew roster** lists the sailors the skipper has accepted and, for each upcoming
-race, who is *in* and who is *out*, with any posted openings and how many are filled. A sailor accepted for the boat in
-general or for an opening that is not tied to a race is **regular crew** and counts as *in* for every race until the
-skipper marks them *out* for one. A sailor accepted for one race appears on that race only. The roster shows the next
-12 races the boat is entered in (or has an opening or accepted sailor for). Marking someone out does not yet email
-anyone or reopen the spot.
+## Regular crew for the season
+**Joining.** A sailor picks a boat on the crew board and leaves the race empty ("Join this boat's crew for the whole
+season"). When the skipper accepts, they are **regular crew**: they count as sailing every race the boat does, until
+they say otherwise. A sailor accepted for one race or event is on that one only and is never asked.
+
+**The roster.** On a boat's tab in *My boat's crew*, **Crew roster** lists the regular crew and, for each upcoming race
+or outside event (next 15), who is *in*, *out* or *asked, no answer yet*, plus any openings and how many are filled.
+The skipper can mark someone in or out by hand.
+
+**The week-before email.** A scheduled job (the `scheduler` service, hourly) emails each regular crew member:
+| Days before the race | What happens |
+|---|---|
+| 7 | "Can you sail this one?" with a link to answer Yes or No |
+| 4 | one reminder if still unanswered |
+| 3 | still unanswered: marked *out*, a spot is **opened to everyone**, the skipper is told |
+A **No** at any time does the same straight away. A later **Yes** takes the opened spot back if nobody has filled it.
+The opened spot is an ordinary opening on the crew board, so opted-in sailors who are not already signed up for that
+race get the usual alert email. The links need no login (they are signed per sailor and race), and answering takes a
+click, so an email scanner cannot answer for anyone. A boat added inside the 3-day deadline is not asked. Nothing is
+sent unless `CREW_MAIL_FROM` is set. The timings are the constants at the top of `backend/crew/season.py`.
+
+## Other clubs' events
+The club website publishes the channel race calendar at `/schedule.json`. The race app reads it (nightly, and from the
+*Update other clubs' events* button in *Crew board*), skipping events the club hosts itself, which are scored races
+here. A skipper ticks the events the boat is entering under *Other clubs' events* on their boat's tab. Those events then
+appear on the roster, can have openings, can be signed up for, and trigger alerts exactly like our own races. An event
+that disappears from the schedule is switched off, not deleted. Needs `CLUB_WEBSITE` set to the https address.
 
 ## Race committee who sail
 Under *Crew board, Skipper logins* the committee lists skipper accounts and committee accounts together. Link a boat

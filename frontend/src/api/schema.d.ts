@@ -1167,6 +1167,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/rsvp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rsvp Info */
+        post: operations["crew_api_rsvp_info"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/rsvp/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rsvp Answer */
+        post: operations["crew_api_rsvp_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew/skipper/overview": {
         parameters: {
             query?: never;
@@ -1279,11 +1313,10 @@ export interface paths {
         };
         /**
          * Skipper Roster
-         * @description The boat's regular crew and, for each upcoming race, who is in, who is out and what openings are posted.
+         * @description The boat's regular crew and, for each upcoming race or outside event, who is in, out or still being asked.
          *
-         *     Regular crew are accepted sailors who offered for the boat in general or for an opening that is not tied to one
-         *     race. A sailor accepted for one specific race is on the roster for that race only. Everyone defaults to "in";
-         *     the skipper (later the sailor) marks the races they cannot make.
+         *     Regular crew are accepted sailors who offered for the boat in general. A sailor accepted for one race or event
+         *     is on the roster for that one only. Everyone counts as in until they are asked (a week before) and say otherwise.
          */
         get: operations["crew_api_skipper_roster"];
         put?: never;
@@ -1294,7 +1327,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/crew/skipper/signups/{pk}/races/{race_id}": {
+    "/api/crew/skipper/signups/{pk}/targets/{key}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1303,8 +1336,45 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Skipper Race Status */
-        post: operations["crew_api_skipper_race_status"];
+        /** Skipper Target Status */
+        post: operations["crew_api_skipper_target_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/skipper/boats/{boat_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Skipper Events
+         * @description Upcoming events hosted by other clubs, with whether this boat is entering each.
+         */
+        get: operations["crew_api_skipper_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/skipper/boats/{boat_id}/events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Skipper Event Entry */
+        post: operations["crew_api_skipper_event_entry"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1513,6 +1583,23 @@ export interface paths {
         put?: never;
         /** Rc Claim Reject */
         post: operations["crew_api_rc_claim_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/manage/crew/events/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rc Import Events */
+        post: operations["crew_api_rc_import_events"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3001,6 +3088,8 @@ export interface components {
             boat_id?: number | null;
             /** Race Id */
             race_id?: number | null;
+            /** Event Id */
+            event_id?: number | null;
             /** Name */
             name: string;
             /** Email */
@@ -3093,6 +3182,26 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** RsvpIn */
+        RsvpIn: {
+            /** Signup Id */
+            signup_id: number;
+            /** Target */
+            target: string;
+            /** Token */
+            token: string;
+        };
+        /** RsvpAnswerIn */
+        RsvpAnswerIn: {
+            /** Signup Id */
+            signup_id: number;
+            /** Target */
+            target: string;
+            /** Token */
+            token: string;
+            /** Status */
+            status: string;
+        };
         /** InfoIn */
         InfoIn: {
             /**
@@ -3125,6 +3234,8 @@ export interface components {
         PostingIn: {
             /** Race Id */
             race_id?: number | null;
+            /** Event Id */
+            event_id?: number | null;
             /**
              * Role
              * @default
@@ -3160,6 +3271,11 @@ export interface components {
         RaceStatusIn: {
             /** Status */
             status: string;
+        };
+        /** EventEntryIn */
+        EventEntryIn: {
+            /** Entered */
+            entered: boolean;
         };
         /** SkipperAccountIn */
         SkipperAccountIn: {
@@ -5008,6 +5124,50 @@ export interface operations {
             };
         };
     };
+    crew_api_rsvp_info: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RsvpIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_rsvp_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RsvpAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     crew_api_skipper_overview: {
         parameters: {
             query?: never;
@@ -5180,19 +5340,64 @@ export interface operations {
             };
         };
     };
-    crew_api_skipper_race_status: {
+    crew_api_skipper_target_status: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 pk: number;
-                race_id: number;
+                key: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RaceStatusIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_skipper_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boat_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_skipper_event_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boat_id: number;
+                event_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventEntryIn"];
             };
         };
         responses: {
@@ -5450,6 +5655,24 @@ export interface operations {
             path: {
                 pk: number;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_rc_import_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;

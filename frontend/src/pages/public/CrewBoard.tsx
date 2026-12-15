@@ -8,7 +8,7 @@ import { useSite } from "../../components/Brand";
 import { Query, toastError, toastOk } from "../../components/bits";
 import { saveToken, STATUS_COLOR, type Board, type Options, type Posting, type SignupStatus } from "../../lib/crew";
 
-type Target = { posting_id?: number; boat_id?: number; race_id?: number; label: string };
+type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_id?: number; label: string };
 
 function AlertSignup() {
   const opts = useGet<Options>("/crew/options");
@@ -54,7 +54,7 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
   const opts = useGet<Options>("/crew/options");
   const qc = useQueryClient();
   const [boat, setBoat] = useState<string | null>(target.boat_id ? String(target.boat_id) : null);
-  const [race, setRace] = useState<string | null>(target.race_id ? String(target.race_id) : null);
+  const [race, setRace] = useState<string | null>(target.race_id ? `race-${target.race_id}` : target.event_id ? `event-${target.event_id}` : null);
   const [f, setF] = useState({ name: "", email: "", phone: "", experience: "", message: "", website: "" });
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ token: string } | null>(null);
@@ -69,7 +69,8 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
       await api("/auth/csrf");
       const r = await api<{ token: string }>("/crew/signups", {
         method: "POST",
-        body: { ...f, posting_id: target.posting_id ?? null, boat_id: boat ? Number(boat) : null, race_id: race ? Number(race) : null },
+        body: { ...f, posting_id: target.posting_id ?? null, boat_id: boat ? Number(boat) : null,
+          race_id: race?.startsWith("race-") ? Number(race.slice(5)) : null, event_id: race?.startsWith("event-") ? Number(race.slice(6)) : null },
       });
       if (r.token) saveToken(r.token);
       setDone(r);
@@ -105,8 +106,9 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <Select label="Boat" description="Leave empty to offer to crew on any boat" clearable searchable value={boat} onChange={setBoat}
                   data={(opts.data?.boats ?? []).map((b) => ({ value: String(b.id), label: `${b.name} (${b.sail_number})` }))} />
-                <Select label="Race" description="Leave empty for any race" clearable value={race} onChange={setRace}
-                  data={(opts.data?.races ?? []).map((r) => ({ value: String(r.id), label: r.label }))} />
+                <Select label="Race" description={boat ? "Leave empty to crew for the whole season. You can say no to individual races later." : "Leave empty for any race"} clearable searchable value={race} onChange={setRace}
+                  data={[{ group: "Our races", items: (opts.data?.races ?? []).map((r) => ({ value: `race-${r.id}`, label: r.label })) },
+                         { group: "Other clubs' events", items: (opts.data?.events ?? []).map((e) => ({ value: `event-${e.id}`, label: e.label })) }]} />
               </SimpleGrid>
             )}
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -219,11 +221,11 @@ export default function CrewBoard() {
                   {boat.notes && <Text size="sm" mb="xs">{boat.notes}</Text>}
                   <Stack gap="sm">
                     {boat.postings.map((p) => (
-                      <PostingLine key={p.id} p={p} onJoin={() => setTarget({ posting_id: p.id, boat_id: boat.boat_id, race_id: p.race_id ?? undefined, label: boat.name })} />
+                      <PostingLine key={p.id} p={p} onJoin={() => setTarget({ posting_id: p.id, boat_id: boat.boat_id, race_id: p.race_id ?? undefined, event_id: p.event_id ?? undefined, label: boat.name })} />
                     ))}
                   </Stack>
                   <Button mt="sm" size="compact-sm" variant="subtle" onClick={() => setTarget({ boat_id: boat.boat_id, label: boat.name })}>
-                    Sign up for this boat in general
+                    Join this boat's crew for the whole season
                   </Button>
                 </Card>
               ))}

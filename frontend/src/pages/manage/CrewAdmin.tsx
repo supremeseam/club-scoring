@@ -70,9 +70,20 @@ export default function CrewAdmin() {
   const removeSignup = async (id: number) => {
     try { await api(`/manage/crew/signups/${id}`, { method: "DELETE" }); await reload(); } catch (e) { toastError(e); }
   };
+  const importEvents = async () => {
+    try {
+      const r = await api<{ added: number; switched_off: number }>("/manage/crew/events/import", { method: "POST" });
+      toastOk(`Other clubs' events updated: ${r.added} added, ${r.switched_off} removed`);
+    } catch (e) { toastError(e); }
+  };
   return (
     <Stack>
-      <Title order={2}>Crew board</Title>
+      <Group justify="space-between">
+        <Title order={2}>Crew board</Title>
+        <Button variant="default" size="compact-sm" onClick={importEvents} title="Reads the channel race calendar from the club website. This also happens every night.">
+          Update other clubs' events
+        </Button>
+      </Group>
       <Tabs value={tab ?? (cognito ? (claims.data?.length ? "claims" : "skippers") : "requests")} onChange={setTab}>
         <Tabs.List>
           {!cognito && <Tabs.Tab value="requests" rightSection={requests.data?.length ? <Badge color="red" variant="filled" size="sm">{requests.data.length}</Badge> : null}>Login requests</Tabs.Tab>}

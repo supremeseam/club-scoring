@@ -1,0 +1,58 @@
+import { Alert, Button, Group, Stack, Text, Title } from "@mantine/core";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { api } from "../../api/client";
+
+type Info = { name: string; boat: string; label: string; date: string; status: "in" | "out" | "waiting" };
+
+/** Where the "Can you sail this one?" email lands. Answering needs a click, so a mail scanner opening the link
+ * cannot answer for anyone. The answer can be changed any time until the race. */
+export default function CrewRsvp() {
+  const [params] = useSearchParams();
+  const body = { signup_id: Number(params.get("s")), target: params.get("r") ?? "", token: params.get("t") ?? "" };
+  const [info, setInfo] = useState<Info | null>(null);
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        await api("/auth/csrf");
+        setInfo(await api<Info>("/crew/rsvp", { method: "POST", body }));
+        setState("ready");
+      } catch {
+        setState("failed");
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const answer = async (status: "in" | "out") => {
+    setBusy(true);
+    try {
+      await api("/crew/rsvp/answer", { method: "POST", body: { ...body, status } });
+      setInfo((i) => (i ? { ...i, status } : i));
+    } catch {
+      setState("failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (state === "loading") return <Text>One moment...</Text>;
+  if (state === "failed" || !info) return <Alert color="red">This link is not valid, or the race has passed. Ask the skipper if you need to change your answer.</Alert>;
+  return (
+    <Stack maw={520}>
+      <Title order={2}>Can you sail?</Title>
+      <Text>{info.name}, {info.boat} is racing <b>{info.label}</b>.</Text>
+      {info.status === "in" && <Alert color="green" title="You are in">The skipper is counting on you. Changed your mind? Say so below.</Alert>}
+      {info.status === "out" && <Alert color="gray" title="You are out">Your spot has been opened to other sailors. If you can sail after all, tell us below and we will take it back if nobody has filled it.</Alert>}
+      {info.status === "waiting" && <Text c="dimmed">We have not heard from you yet. Please answer so the skipper knows.</Text>}
+      <Group>
+        <Button color="green" loading={busy} disabled={info.status === "in"} onClick={() => answer("in")}>Yes, I can sail</Button>
+        <Button color="red" variant="light" loading={busy} disabled={info.status === "out"} onClick={() => answer("out")}>No, I cannot</Button>
+      </Group>
+      <Button component={Link} to="/crew" variant="default" w="fit-content">Crew board</Button>
+    </Stack>
+  );
+}

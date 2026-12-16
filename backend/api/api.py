@@ -100,7 +100,7 @@ def _me(user) -> dict:
     from crew.models import BoatManager
     role = account_role(user)
     manages_boats = role != "crew" and BoatManager.objects.filter(user=user).exists()
-    return {"username": user.get_username(), "display_name": user.first_name or user.email or user.get_username(),
+    return {"username": user.get_username(), "email": user.email, "display_name": user.first_name or user.email or user.get_username(),
             "is_admin": user.is_superuser and role == "rc", "role": role,
             "must_change_password": must_change_password(user), "manages_boats": manages_boats,
             "unseen_requests": unseen_requests(user) if manages_boats else 0}

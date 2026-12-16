@@ -1150,6 +1150,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/alerts/prefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Alert Prefs
+         * @description The settings page behind the 'change how often or which boats' link in every alert email.
+         */
+        post: operations["crew_api_alert_prefs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/alerts/prefs/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Alert Prefs Save */
+        post: operations["crew_api_alert_prefs_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew/alerts/unsubscribe": {
         parameters: {
             query?: never;
@@ -1744,6 +1781,11 @@ export interface components {
         Me: {
             /** Username */
             username: string;
+            /**
+             * Email
+             * @default
+             */
+            email: string;
             /**
              * Display Name
              * @default
@@ -3215,6 +3257,16 @@ export interface components {
             /** Email */
             email: string;
             /**
+             * Frequency
+             * @default daily
+             */
+            frequency: string;
+            /**
+             * Boat Ids
+             * @default []
+             */
+            boat_ids: number[];
+            /**
              * Website
              * @default
              */
@@ -3226,6 +3278,17 @@ export interface components {
             email: string;
             /** Token */
             token: string;
+        };
+        /** AlertPrefsSaveIn */
+        AlertPrefsSaveIn: {
+            /** Email */
+            email: string;
+            /** Token */
+            token: string;
+            /** Frequency */
+            frequency: string;
+            /** Boat Ids */
+            boat_ids: number[];
         };
         /** RsvpIn */
         RsvpIn: {
@@ -5161,6 +5224,50 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AlertTokenIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_alert_prefs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertTokenIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_alert_prefs_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertPrefsSaveIn"];
             };
         };
         responses: {

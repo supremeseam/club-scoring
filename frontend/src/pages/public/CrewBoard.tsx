@@ -12,7 +12,9 @@ type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_i
 
 function AlertSignup() {
   const opts = useGet<Options>("/crew/options");
-  const [f, setF] = useState({ name: "", email: "", website: "", frequency: "daily", boat_ids: [] as number[] });
+  const { user } = useAuth();
+  const [f, setF] = useState({ name: user && user.display_name !== user.email && user.display_name !== user.username ? user.display_name : "",
+    email: user?.email ?? "", website: "", frequency: "daily", boat_ids: [] as number[] });
   const [state, setState] = useState<"idle" | "busy" | "sent">("idle");
   if (!opts.data?.alerts_enabled) return null;
   const submit = async (e: React.FormEvent) => {
@@ -59,7 +61,9 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
   const qc = useQueryClient();
   const [boat, setBoat] = useState<string | null>(target.boat_id ? String(target.boat_id) : null);
   const [race, setRace] = useState<string | null>(target.race_id ? `race-${target.race_id}` : target.event_id ? `event-${target.event_id}` : null);
-  const [f, setF] = useState({ name: "", email: "", phone: "", experience: "", message: "", website: "" });
+  // Signed in: start with the name and email on the account (still editable).
+  const myName = user && user.display_name !== user.email && user.display_name !== user.username ? user.display_name : "";
+  const [f, setF] = useState({ name: myName, email: user?.email ?? "", phone: "", experience: "", message: "", website: "" });
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ token: string } | null>(null);
   const [error, setError] = useState("");

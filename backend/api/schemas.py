@@ -191,6 +191,7 @@ class ChangePasswordIn(Schema):
 
 class Me(Schema):
     username: str
+    email: str = ""
     display_name: str = ""
     is_admin: bool
     must_change_password: bool = False

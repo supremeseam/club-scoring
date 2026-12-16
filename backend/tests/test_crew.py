@@ -393,3 +393,9 @@ def test_spots_left_updates_for_boat_level_signups_too(world):
     mine = call(sam, "get", "/api/crew/skipper/overview").json()["boats"][0]["postings"][0]
     assert (mine["spots"], mine["filled"]) == (2, 1)
     assert p["filled"] == 0
+
+
+def test_me_includes_the_account_email_for_prefilling_forms(world):
+    c = sign_in("sam")
+    me = call(c, "get", "/api/auth/me").json()
+    assert "email" in me and me["username"] == "sam"

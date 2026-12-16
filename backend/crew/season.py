@@ -28,7 +28,7 @@ from .models import (BoatCrewInfo, BoatEvent, BoatRaceChoice, CrewPosting, CrewR
 
 log = logging.getLogger(__name__)
 ASK_DAYS, NUDGE_DAYS, DEADLINE_DAYS = 7, 4, 3
-SHOWN = 15                                      # targets listed on a boat's roster
+SHOWN = 60                                      # targets listed on a boat's roster
 POST_WITHIN_DAYS = 21                           # open spots are posted publicly this long before a race
 
 

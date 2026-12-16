@@ -241,3 +241,11 @@ def test_a_full_boat_closes_the_automatic_opening_and_reopening_alerts_again(wor
     call(c, "post", f"/api/crew/skipper/signups/{new.id}/targets/race-{races[0].id}", {"status": "out"})
     assert board_spots()[races[0].id] == 1
     assert len([m for m in mail if m[0] == "sub@example.org"]) == first + 1         # told again that a spot opened
+
+
+def test_a_big_selection_across_series_saves_in_one_request(world):
+    ser, races = series_of(world, n=80, entered=False)
+    c = sign_in("sam")
+    ids = [r.id for r in races]
+    out = call(c, "post", f"/api/crew/skipper/boats/{world['mine'].id}/races", {"race_ids": ids, "racing": True})
+    assert out.status_code == 200 and out.json()["changed"] == 80

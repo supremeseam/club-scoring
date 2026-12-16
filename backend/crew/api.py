@@ -767,7 +767,7 @@ class EventEntryIn(Schema):
 
 
 class RacingIn(Schema):
-    race_ids: list[int] = Field(max_length=60)
+    race_ids: list[int] = Field(max_length=500)
     racing: bool
     note: str = Field("", max_length=300)
 

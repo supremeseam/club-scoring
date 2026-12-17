@@ -283,3 +283,28 @@ def test_a_signup_made_signed_out_shows_up_once_the_same_email_signs_in(world):
     assert [r["id"] for r in rows] == [su.id]
     again = call(c, "post", "/api/crew/signups", {"name": "Casey", "email": "casey@example.org", "boat_id": world["mine"].id})
     assert again.status_code == 409 and "Your requests" in again.json()["detail"]
+
+
+def test_a_skipper_can_accept_a_sailor_open_to_any_boat_onto_their_boat(world):
+    CrewPosting.objects.create(boat=world["mine"], role="Crew", spots=1)
+    su = CrewSignup.objects.create(name="Brianna", email="b@example.org")                 # any boat, any race
+    c = sign_in("sam")
+    seen = call(c, "get", "/api/crew/skipper/signups").json()
+    assert [x["id"] for x in seen] == [su.id]
+    assert call(c, "post", f"/api/crew/skipper/signups/{su.id}/respond", {"status": "accepted"}).status_code == 200
+    su.refresh_from_db()
+    assert su.status == "accepted" and su.boat_id == world["mine"].id
+    make_user("zed", "skipper", [world["other"]])
+    assert call(sign_in("zed"), "post", f"/api/crew/skipper/signups/{su.id}/respond", {"status": "accepted"}).status_code == 404
+
+
+def test_season_crew_can_leave_the_boat_and_become_available_again(world, mail):
+    cu = make_user("casey", "crew")
+    su = CrewSignup.objects.create(boat=world["mine"], name="Casey", email="casey@example.org", user=cu, status="accepted")
+    c = sign_in("casey")
+    assert call(c, "post", f"/api/crew/my/signups/{su.id}/leave").status_code == 200
+    su.refresh_from_db()
+    assert su.boat_id is None and su.status == "pending"
+    assert call(c, "post", f"/api/crew/my/signups/{su.id}/leave").status_code == 404           # no longer on a boat
+    CrewPosting.objects.create(boat=world["other"], role="Crew", spots=1)
+    assert [x["id"] for x in call(sign_in("olly"), "get", "/api/crew/skipper/signups").json()] == [su.id]

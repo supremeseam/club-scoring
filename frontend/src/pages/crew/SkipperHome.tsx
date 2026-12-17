@@ -269,13 +269,13 @@ function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperO
   );
 }
 
-function Requests({ onSeen }: { onSeen: () => void }) {
+function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: number; name: string }[] }) {
   const q = useGet<SignupFull[]>("/crew/skipper/signups");
   const qc = useQueryClient();
   const [openOnly, setOpenOnly] = useState(true);
-  const respond = async (id: number, status: string) => {
+  const respond = async (id: number, status: string, boat_id?: number) => {
     try {
-      await api(`/crew/skipper/signups/${id}/respond`, { method: "POST", body: { status } });
+      await api(`/crew/skipper/signups/${id}/respond`, { method: "POST", body: { status, boat_id } });
       await qc.invalidateQueries({ queryKey: ["/crew/skipper/signups"] });
       onSeen();
     } catch (e) { toastError(e); }
@@ -308,6 +308,15 @@ function Requests({ onSeen }: { onSeen: () => void }) {
                     {r.experience && <Text size="sm">Experience: {r.experience}</Text>}
                     {r.message && <Text size="sm">"{r.message}"</Text>}
                   </div>
+                  {!r.boat_id && !r.race_id && (
+                    <Stack gap={4}>
+                      {boats.map((b) => (
+                        <Button key={b.id} size="compact-sm" color="green" disabled={r.status === "accepted"} onClick={() => respond(r.id, "accepted", b.id)}>
+                          {boats.length > 1 ? `Accept onto ${b.name}` : "Accept"}
+                        </Button>
+                      ))}
+                    </Stack>
+                  )}
                   {r.boat_id && (
                     <Group gap="xs" wrap="nowrap">
                       <Button size="compact-sm" color="green" disabled={r.status === "accepted"} onClick={() => respond(r.id, "accepted")}>Accept</Button>
@@ -341,7 +350,7 @@ export default function SkipperHome() {
               <Tabs.Tab value="requests" rightSection={o.unseen ? <Badge color="red" variant="filled" size="sm">{o.unseen}</Badge> : null}>Requests</Tabs.Tab>
               {o.boats.map((b) => <Tabs.Tab key={b.id} value={`boat-${b.id}`}>{b.name}</Tabs.Tab>)}
             </Tabs.List>
-            <Tabs.Panel value="requests" pt="md"><Requests onSeen={onSeen} /></Tabs.Panel>
+            <Tabs.Panel value="requests" pt="md"><Requests onSeen={onSeen} boats={o.boats} /></Tabs.Panel>
             {o.boats.map((b) => (
               <Tabs.Panel key={b.id} value={`boat-${b.id}`} pt="md">
                 <Stack>

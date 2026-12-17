@@ -1534,6 +1534,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/my/signups/{pk}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * My Leave Boat
+         * @description A regular crew member steps off the boat. Their request goes back to "available for any boat", so other
+         *     skippers can pick them up, and the skipper is told.
+         */
+        post: operations["crew_api_my_leave_boat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew/my/signups/{pk}/races": {
         parameters: {
             query?: never;
@@ -3418,6 +3439,8 @@ export interface components {
         RespondIn: {
             /** Status */
             status: string;
+            /** Boat Id */
+            boat_id?: number | null;
         };
         /** RaceStatusIn */
         RaceStatusIn: {
@@ -5757,6 +5780,26 @@ export interface operations {
         };
     };
     crew_api_my_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_my_leave_boat: {
         parameters: {
             query?: never;
             header?: never;

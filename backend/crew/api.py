@@ -196,6 +196,7 @@ class RaceStatusIn(Schema):
 
 class RespondIn(Schema):
     status: str = Field(pattern="^(pending|accepted|declined)$")
+    boat_id: int | None = None                 # for a sailor open to any boat: which of the skipper's boats takes them
 
 
 class SkipperAccountIn(Schema):
@@ -567,6 +568,26 @@ def my_withdraw(request, pk: int):
     return {"ok": True}
 
 
+@crew_router.post("/my/signups/{pk}/leave")
+def my_leave_boat(request, pk: int):
+    """A regular crew member steps off the boat. Their request goes back to "available for any boat", so other
+    skippers can pick them up, and the skipper is told."""
+    _adopt_signups(request.user)
+    su = get_object_or_404(CrewSignup.objects.select_related("boat"), pk=pk, user=request.user, status="accepted",
+                           race=None, event=None, boat__isnull=False)
+    boat = su.boat
+    CrewRaceStatus.objects.filter(signup=su).delete()
+    su.boat, su.posting, su.status, su.accepted_at, su.seen_by_skipper = None, None, "pending", None, False
+    su.save(update_fields=["boat", "posting", "status", "accepted_at", "seen_by_skipper"])
+    season.sync_openings(boat)
+    to = season.skipper_email(boat)
+    if to:
+        alerts.send_mail(to, f"{boat.name}: {su.name} has left the crew",
+                         f"{su.name} has left {boat.name}'s crew and is available for other boats.\n\nSee the roster: {settings.PUBLIC_URL}/skipper\n")
+    log_event("crew_left_boat", request, boat=boat.id)
+    return {"ok": True}
+
+
 class MyRaceAnswerIn(Schema):
     status: str = Field(pattern="^(in|out)$")
 
@@ -710,27 +731,42 @@ def _signup_full(su: CrewSignup) -> dict:
             "experience": su.experience, "seen": su.seen_by_skipper}
 
 
-@skipper_router.get("/skipper/signups")
-def skipper_signups(request):
-    mine = _my_boats(request.user)
+def _visible_signups(user):
+    mine = _my_boats(user)
     # sailors who offered to crew on ANY boat in a race are visible to skippers with an open posting for that race
     open_races = CrewPosting.objects.filter(boat__in=mine, is_open=True, race__isnull=False).values("race_id")
     # sailors open to ANY boat and race are visible to skippers who have at least one open posting
     any_open = CrewPosting.objects.filter(boat__in=mine, is_open=True).exists()
     general = Q(boat__isnull=True, race__isnull=True) if any_open else Q(pk__in=[])
-    qs = (CrewSignup.objects.filter(Q(boat__in=mine) | Q(boat__isnull=True, race_id__in=open_races) | general)
-          .exclude(status="withdrawn").select_related("boat", "race", "race__series", "posting").distinct())
-    return [_signup_full(x) for x in qs]
+    return (CrewSignup.objects.filter(Q(boat__in=mine) | Q(boat__isnull=True, race_id__in=open_races) | general)
+            .exclude(status="withdrawn").select_related("boat", "race", "race__series", "posting").distinct())
+
+
+@skipper_router.get("/skipper/signups")
+def skipper_signups(request):
+    return [_signup_full(x) for x in _visible_signups(request.user)]
 
 
 @skipper_router.post("/skipper/signups/{pk}/respond")
 def skipper_respond(request, pk: int, data: RespondIn):
-    su = get_object_or_404(CrewSignup.objects.filter(boat__managers__user=request.user).distinct(), pk=pk)
+    su = CrewSignup.objects.filter(boat__managers__user=request.user, pk=pk).distinct().first()
+    if su is None:
+        # A sailor open to any boat has no boat yet: accepting one puts them on this skipper's boat.
+        su = get_object_or_404(_visible_signups(request.user).filter(boat__isnull=True), pk=pk)
+        mine = list(_my_boats(request.user))
+        boat = next((b for b in mine if b.id == data.boat_id), None) if data.boat_id else (mine[0] if len(mine) == 1 else None)
+        if data.status == "accepted":
+            if boat is None:
+                raise HttpError(422, "Choose which boat takes them")
+            su.boat = boat
+        elif data.status == "declined":
+            raise HttpError(422, "This sailor offered to crew on any boat; ignore the request, or accept it for your boat")
     if data.status == "accepted" and su.status != "accepted":
         su.accepted_at = timezone.now()
     su.status, su.seen_by_skipper = data.status, True
-    su.save(update_fields=["status", "seen_by_skipper", "accepted_at"])
-    season.sync_openings(su.boat)
+    su.save(update_fields=["boat", "status", "seen_by_skipper", "accepted_at"])
+    if su.boat:
+        season.sync_openings(su.boat)
     return {"ok": True}
 
 

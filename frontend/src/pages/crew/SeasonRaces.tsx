@@ -18,9 +18,18 @@ export default function SeasonRaces({ signupId, boat }: { signupId: number; boat
       await qc.invalidateQueries({ queryKey: ["/crew/board"] });
     } catch (e) { toastError(e); }
   };
+  const leave = async () => {
+    if (!window.confirm(`Leave ${boat}'s crew? You will be listed as available for other boats.`)) return;
+    try {
+      await api(`/crew/my/signups/${signupId}/leave`, { method: "POST" });
+      toastOk("You left the crew. You're listed as available for other boats.");
+      await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });
+      await qc.invalidateQueries({ queryKey: ["/crew/board"] });
+    } catch (e) { toastError(e); }
+  };
   return (
     <Query q={q}>
-      {(rows) => rows.length === 0 ? null : (
+      {(rows) => (
         <Stack gap={6} mt="xs">
           <Text size="sm" c="dimmed">You're on the crew for {boat}. Tap "Can't make it" for any race you can't sail and the skipper is told.</Text>
           {rows.map((r) => {
@@ -34,6 +43,7 @@ export default function SeasonRaces({ signupId, boat }: { signupId: number; boat
               </Group>
             );
           })}
+          <Group><Button size="compact-sm" variant="subtle" color="red" onClick={leave}>Leave this boat</Button></Group>
         </Stack>
       )}
     </Query>

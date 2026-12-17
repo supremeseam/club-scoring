@@ -29,7 +29,7 @@ from .models import (BoatCrewInfo, BoatEvent, BoatRaceChoice, CrewPosting, CrewR
 log = logging.getLogger(__name__)
 ASK_DAYS, NUDGE_DAYS, DEADLINE_DAYS = 7, 4, 3
 SHOWN = 60                                      # targets listed on a boat's roster
-POST_WITHIN_DAYS = 21                           # open spots are posted publicly this long before a race
+POST_WITHIN_DAYS = 365                          # open spots are posted publicly for the whole season ahead
 
 
 @dataclass(frozen=True)
@@ -254,6 +254,8 @@ def sync_openings(boat: Boat) -> int:
         post = _auto_posting(boat, t)
         note = f"Crew aboard so far: {aboard} regular, plus the skipper."
         if post is None:
+            if CrewPosting.objects.filter(boat=boat, auto=False, is_open=True, **t.filters).exists():
+                continue                                          # the skipper already posted this one by hand
             if spots > 0:
                 new_posts.append(CrewPosting.objects.create(boat=boat, role="Crew", spots=spots, auto=True, is_open=True,
                                                             notes=note, **t.filters))

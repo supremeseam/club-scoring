@@ -163,7 +163,7 @@ def info(c, boat, size):
 
 
 def test_spots_follow_who_is_aboard(world, mail):
-    ser, races = series_of(world)                       # races in 3, 10 and 17 days; only the first two are within 21 days
+    ser, races = series_of(world)                       # races in 3, 10 and 17 days; all are posted
     boat = world["mine"]
     people = regulars(boat, 5)
     c = sign_in("sam")
@@ -202,18 +202,18 @@ def test_windy_day_takes_more_aboard_and_only_that_race(world, mail):
     assert races[0].id not in board_spots()
 
 
-def test_spots_are_posted_only_inside_the_window_and_alert_once(world, mail):
-    ser, races = series_of(world, n=4)                  # races in 3, 10, 17 and 24 days: the last is outside the 21-day window
+def test_spots_are_posted_for_the_whole_season_and_alert_once(world, mail):
+    ser, races = series_of(world, n=4)                  # races in 3, 10, 17 and 24 days
     CrewAlertBoat.objects.create(alert=CrewAlert.objects.create(email="sub@example.org", confirmed=True, active=True), boat=world["mine"])
     boat = world["mine"]
     regulars(boat, 2)
     c = sign_in("sam")
     info(c, boat, 7)
-    assert CrewPosting.objects.filter(boat=boat, auto=True).count() == 3
+    assert CrewPosting.objects.filter(boat=boat, auto=True).count() == 4
     posts = CrewPosting.objects.filter(boat=boat, auto=True)
     assert all(p.spots == 4 for p in posts)
     sub = [m for m in mail if m[0] == "sub@example.org"]
-    assert len(sub) == 1 and "3 races" in sub[0][1]
+    assert len(sub) == 1 and "4 races" in sub[0][1]
     season.run_reminders(date.today())
     assert len([m for m in mail if m[0] == "sub@example.org"]) == 1                 # not again
 

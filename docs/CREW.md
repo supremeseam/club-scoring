@@ -72,7 +72,7 @@ On a boat's tab, under *About and contact*, set **How many do you take racing, y
 open spots work themselves out for every race: **that number, minus you, minus the regular crew who are in** (or still
 being asked). A regular who says no, or does not answer by the deadline, frees a spot. Marking someone out or in on the
 roster does the same. Recruiting a new regular takes a spot away. Whatever is left is posted on the crew board as one
-automatic opening per race, once the race is within 21 days, and opted-in sailors are emailed (reopening a full race
+automatic opening per race, for every race coming up this season, and opted-in sailors are emailed (reopening a full race
 emails them again). On a windy day, change **Takes N aboard** on that race's card on the roster: only that race changes.
 With no crew size set, openings are only the ones the skipper posts by hand; a new season recruit then fills the oldest
 opening posted before they joined, for any race or for each race it names.

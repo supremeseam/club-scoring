@@ -271,3 +271,15 @@ def test_season_crew_can_decline_a_race_themselves_and_it_opens_a_spot(world, ma
     make_user("dana", "crew")
     assert call(sign_in("dana"), "get", f"/api/crew/my/signups/{su.id}/races").status_code == 404
     assert client().get(f"/api/crew/my/signups/{su.id}/races").status_code == 401
+
+
+def test_a_signup_made_signed_out_shows_up_once_the_same_email_signs_in(world):
+    cu = make_user("casey", "crew")
+    cu.email = "Casey@Example.org"
+    cu.save()
+    su = CrewSignup.objects.create(boat=world["mine"], name="Casey", email="casey@example.org", status="accepted")
+    c = sign_in("casey")
+    rows = call(c, "get", "/api/crew/my/signups").json()
+    assert [r["id"] for r in rows] == [su.id]
+    again = call(c, "post", "/api/crew/signups", {"name": "Casey", "email": "casey@example.org", "boat_id": world["mine"].id})
+    assert again.status_code == 409 and "Your requests" in again.json()["detail"]

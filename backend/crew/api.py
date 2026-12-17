@@ -310,6 +310,13 @@ def _signup_out(su: CrewSignup) -> dict:
     return out
 
 
+def _adopt_signups(user) -> None:
+    """Sign-ups made before signing in (or on another device) belong to the account whose verified email they used."""
+    email = (getattr(user, "email", "") or "").strip()
+    if email:
+        CrewSignup.objects.filter(user__isnull=True, email__iexact=email).update(user=user)
+
+
 @public_router.post("/signups")
 def create_signup(request, data: SignupIn):
     _csrf(request)
@@ -327,6 +334,9 @@ def create_signup(request, data: SignupIn):
     dup = CrewSignup.objects.filter(email__iexact=email, boat=boat, race=race, event=event, posting=posting) \
         .exclude(status__in=["withdrawn", "declined"])
     if dup.exists():
+        if request.user.is_authenticated:
+            _adopt_signups(request.user)
+            raise HttpError(409, "You have already signed up for this. You can see it under \"Your requests\".")
         raise HttpError(409, "You have already signed up for this")
     if boat and CrewSignup.objects.filter(boat=boat, status="pending").count() >= MAX_PENDING_PER_BOAT:
         raise HttpError(409, "This boat has plenty of requests waiting. Try another boat or a race.")
@@ -534,6 +544,7 @@ def rsvp_answer(request, data: RsvpAnswerIn):
 # ---- crew account ---------------------------------------------------------------------------------------------
 @crew_router.get("/my/signups")
 def my_signups(request):
+    _adopt_signups(request.user)
     qs = CrewSignup.objects.filter(user=request.user).select_related("boat", "race", "race__series", "posting")
     return [_signup_out(x) for x in qs]
 
@@ -547,6 +558,7 @@ def my_boat_claims(request):
 
 @crew_router.post("/my/signups/{pk}/withdraw")
 def my_withdraw(request, pk: int):
+    _adopt_signups(request.user)
     su = get_object_or_404(CrewSignup, pk=pk, user=request.user)
     su.status = CrewSignup.Status.WITHDRAWN
     su.save(update_fields=["status"])
@@ -560,6 +572,7 @@ class MyRaceAnswerIn(Schema):
 
 
 def _my_season_signup(user, pk: int) -> CrewSignup:
+    _adopt_signups(user)
     su = get_object_or_404(CrewSignup.objects.select_related("boat"), pk=pk, user=user, status="accepted",
                            race=None, event=None, boat__isnull=False)
     return su

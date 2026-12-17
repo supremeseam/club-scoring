@@ -8,7 +8,7 @@ from crew import alerts, season
 from crew.models import CrewAlertBoat, BoatRaceChoice, CrewAlert, CrewPosting, CrewRaceStatus, CrewSignup
 from racing.models import Race
 
-from .test_crew import call, client, sign_in, world  # noqa: F401
+from .test_crew import call, client, make_user, sign_in, world  # noqa: F401
 
 pytestmark = pytest.mark.django_db
 
@@ -249,3 +249,25 @@ def test_a_big_selection_across_series_saves_in_one_request(world):
     ids = [r.id for r in races]
     out = call(c, "post", f"/api/crew/skipper/boats/{world['mine'].id}/races", {"race_ids": ids, "racing": True})
     assert out.status_code == 200 and out.json()["changed"] == 80
+
+
+def test_season_crew_can_decline_a_race_themselves_and_it_opens_a_spot(world, mail):
+    ser, races = series_of(world)
+    from crew.models import BoatCrewInfo
+    BoatCrewInfo.objects.update_or_create(boat=world["mine"], defaults={"crew_size": 3})
+    cu = make_user("casey", "crew")
+    su = CrewSignup.objects.create(boat=world["mine"], name="Casey", email="casey@example.org", user=cu, status="accepted")
+    season.sync_openings(world["mine"])
+    assert CrewPosting.objects.get(boat=world["mine"], race=races[0]).spots == 1          # skipper + Casey + 1 open
+    c = sign_in("casey")
+    rows = call(c, "get", f"/api/crew/my/signups/{su.id}/races").json()
+    assert [r["status"] for r in rows] == ["in"] * 3
+    out = call(c, "post", f"/api/crew/my/signups/{su.id}/races/{rows[0]['key']}", {"status": "out"})
+    assert out.status_code == 200
+    assert CrewPosting.objects.get(boat=world["mine"], race=races[0]).spots == 2
+    assert call(c, "get", f"/api/crew/my/signups/{su.id}/races").json()[0]["status"] == "out"
+    call(c, "post", f"/api/crew/my/signups/{su.id}/races/{rows[0]['key']}", {"status": "in"})
+    assert CrewPosting.objects.get(boat=world["mine"], race=races[0]).spots == 1
+    make_user("dana", "crew")
+    assert call(sign_in("dana"), "get", f"/api/crew/my/signups/{su.id}/races").status_code == 404
+    assert client().get(f"/api/crew/my/signups/{su.id}/races").status_code == 401

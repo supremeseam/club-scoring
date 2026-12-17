@@ -1534,6 +1534,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/my/signups/{pk}/races": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Season Races
+         * @description The coming races of the boat a season crew member is on, with their in/out for each.
+         */
+        get: operations["crew_api_my_season_races"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/my/signups/{pk}/races/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * My Season Answer
+         * @description A season crew member says they can or cannot sail one race; a "no" opens the spot for others.
+         */
+        post: operations["crew_api_my_season_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/manage/crew/skippers": {
         parameters: {
             query?: never;
@@ -3410,6 +3450,11 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /** MyRaceAnswerIn */
+        MyRaceAnswerIn: {
+            /** Status */
+            status: string;
         };
         /** SkipperAccountIn */
         SkipperAccountIn: {
@@ -5721,6 +5766,51 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_my_season_races: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    crew_api_my_season_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pk: number;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyRaceAnswerIn"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

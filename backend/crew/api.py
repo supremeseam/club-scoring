@@ -555,6 +555,36 @@ def my_withdraw(request, pk: int):
     return {"ok": True}
 
 
+class MyRaceAnswerIn(Schema):
+    status: str = Field(pattern="^(in|out)$")
+
+
+def _my_season_signup(user, pk: int) -> CrewSignup:
+    su = get_object_or_404(CrewSignup.objects.select_related("boat"), pk=pk, user=user, status="accepted",
+                           race=None, event=None, boat__isnull=False)
+    return su
+
+
+@crew_router.get("/my/signups/{pk}/races")
+def my_season_races(request, pk: int):
+    """The coming races of the boat a season crew member is on, with their in/out for each."""
+    su = _my_season_signup(request.user, pk)
+    return [{"key": t.key, "label": t.label, "date": t.date, "status": season.status_of(su, t)}
+            for t in season.targets_for(su.boat)]
+
+
+@crew_router.post("/my/signups/{pk}/races/{key}")
+def my_season_answer(request, pk: int, key: str, data: MyRaceAnswerIn):
+    """A season crew member says they can or cannot sail one race; a "no" opens the spot for others."""
+    su = _my_season_signup(request.user, pk)
+    t = season.target_from_key(key)
+    if t is None or not season.covers(su, t):
+        raise HttpError(404, "That race is not coming up")
+    season.answer(su, t, data.status, "crew")
+    log_event("crew_rsvp", request, boat=su.boat_id, target=t.key, status=data.status)
+    return {"ok": True, "status": data.status}
+
+
 # ---- skipper -------------------------------------------------------------------------------------------------
 def _my_boats(user):
     return Boat.objects.filter(managers__user=user).select_related("default_fleet").distinct()

@@ -9,7 +9,7 @@ export type Board = { boats: BoardBoat[]; races: BoardRace[]; open_to_any: numbe
 export type Options = { boats: { id: number; name: string; sail_number: string }[]; all_boats: { id: number; name: string; sail_number: string }[]; races: { id: number; label: string }[]; events?: { id: number; label: string }[]; alerts_enabled?: boolean };
 export type SignupStatus = {
   id: number; status: "pending" | "accepted" | "declined" | "withdrawn"; boat: string; boat_id: number | null;
-  race: string; race_id: number | null; role: string; message: string; created: string;
+  race: string; race_id: number | null; event_id?: number | null; role: string; message: string; created: string;
   skipper_contact?: { name?: string; email?: string; phone?: string; note?: string };
 };
 export type SignupFull = SignupStatus & { name: string; email: string; phone: string; experience: string; seen: boolean };

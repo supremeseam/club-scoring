@@ -1,4 +1,5 @@
 import { Alert, Anchor, Badge, Button, Card, Code, CopyButton, Group, Modal, MultiSelect, Select, SegmentedControl, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
+import SeasonRaces from "../crew/SeasonRaces";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -167,6 +168,7 @@ function MyRequests() {
               {s.skipper_contact && (
                 <Text size="sm">Skipper: {[s.skipper_contact.name, s.skipper_contact.email, s.skipper_contact.phone, s.skipper_contact.note].filter(Boolean).join(" - ")}</Text>
               )}
+              {s.status === "accepted" && s.boat && !s.race_id && !s.event_id && <SeasonRaces signupId={s.id} boat={s.boat} />}
             </div>
             <Button size="compact-sm" variant="light" color="red" onClick={() => withdraw(s.id)}>Withdraw</Button>
           </Group>

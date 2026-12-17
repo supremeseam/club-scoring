@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, useGet } from "../../api/client";
 import { Query, toastError } from "../../components/bits";
+import SeasonRaces from "./SeasonRaces";
 import { STATUS_COLOR, type MyBoatClaim, type SignupStatus } from "../../lib/crew";
 
 export default function MySignups() {
@@ -41,6 +42,7 @@ export default function MySignups() {
                     {s.skipper_contact && (
                       <Text size="sm">Skipper: {[s.skipper_contact.name, s.skipper_contact.email, s.skipper_contact.phone, s.skipper_contact.note].filter(Boolean).join(" - ")}</Text>
                     )}
+                    {s.status === "accepted" && s.boat && !s.race_id && !s.event_id && <SeasonRaces signupId={s.id} boat={s.boat} />}
                   </div>
                   {s.status !== "withdrawn" && <Button size="compact-sm" color="red" variant="light" onClick={() => withdraw(s.id)}>Withdraw</Button>}
                 </Group>

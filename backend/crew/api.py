@@ -126,6 +126,7 @@ class SignupIn(Schema):
     race_id: int | None = None
     event_id: int | None = None
     series_id: int | None = None                         # regular crew for one series of a boat
+    acknowledged: bool = False                           # the sailor ticked the crew-board terms
     name: str = Field(max_length=80)
     email: str = Field(max_length=254)
     phone: str = Field("", max_length=30)
@@ -351,6 +352,8 @@ def create_signup(request, data: SignupIn):
     if data.website.strip():                              # a bot filled the hidden field: pretend it worked
         return {"id": 0, "token": "", "status": "pending"}
     name, email = _need(data.name, "Your name"), _clean_email(data.email)
+    if not data.acknowledged:
+        raise HttpError(422, "Please tick the box to confirm you understand how the crew board works")
     posting = None
     if data.posting_id is not None:
         posting = get_object_or_404(CrewPosting, pk=data.posting_id, is_open=True)
@@ -377,7 +380,7 @@ def create_signup(request, data: SignupIn):
     token = CrewSignup.new_token()
     user = request.user if request.user.is_authenticated else None
     su = CrewSignup.objects.create(
-        posting=posting, boat=boat, race=race, event=event, series=series, user=user, name=name, email=email, phone=data.phone.strip(),
+        posting=posting, boat=boat, race=race, event=event, series=series, user=user, acknowledged_at=timezone.now(), name=name, email=email, phone=data.phone.strip(),
         experience=data.experience.strip(), message=data.message.strip(), token_hash=hash_token(token))
     if boat and not boat.managers.exists():
         _invite_unclaimed_boat(boat)

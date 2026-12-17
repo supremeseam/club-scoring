@@ -137,3 +137,9 @@ address people use (including a `/results` prefix if the app lives under one) be
 - Spam that gets through: delete it under *Crew board, Sign-ups*.
 - Not covered: a determined person using many addresses. If the board is attacked, put a CAPTCHA or CDN rate limit
   in front, or set the sign-ups to require an account.
+
+## Responsibility wording (draft, needs review)
+
+The crew board shows a short notice, requires a sailor to tick an acknowledgement before sending any request (the time
+is saved on the request), and reminds skippers they are responsible for their boat and crew. The wording is **draft text
+that has not been reviewed by a lawyer or insurer**. It all lives in `frontend/src/lib/crewTerms.ts`: edit it there.

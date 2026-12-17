@@ -127,6 +127,7 @@ class CrewSignup(models.Model):
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     seen_by_skipper = models.BooleanField(default=False)
     accepted_at = models.DateTimeField(null=True, blank=True)       # when the skipper said yes
+    acknowledged_at = models.DateTimeField(null=True, blank=True)   # when the sailor agreed to the crew-board terms
     token_hash = models.CharField(max_length=64, blank=True)        # lets a no-account sailor check/withdraw
     created_at = models.DateTimeField(auto_now_add=True)
 

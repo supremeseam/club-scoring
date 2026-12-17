@@ -56,7 +56,7 @@ def world():
 
 
 def signup(c, **kw):
-    body = {"name": "Casey Crew", "email": "casey@example.org", "phone": "555-0100", "message": "hi", **kw}
+    body = {"name": "Casey Crew", "email": "casey@example.org", "phone": "555-0100", "message": "hi", "acknowledged": True, **kw}
     return call(c, "post", "/api/crew/signups", body)
 
 
@@ -404,3 +404,10 @@ def test_me_includes_the_account_email_for_prefilling_forms(world):
     c = sign_in("sam")
     me = call(c, "get", "/api/auth/me").json()
     assert "email" in me and me["username"] == "sam"
+
+
+def test_a_signup_needs_the_terms_ticked_and_records_when(world):
+    no = signup(client(), boat_id=world["mine"].id, acknowledged=False)
+    assert no.status_code == 422 and "tick the box" in no.json()["detail"]
+    assert signup(client(), boat_id=world["mine"].id).status_code == 200
+    assert CrewSignup.objects.get().acknowledged_at is not None

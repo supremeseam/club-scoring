@@ -281,7 +281,7 @@ def test_a_signup_made_signed_out_shows_up_once_the_same_email_signs_in(world):
     c = sign_in("casey")
     rows = call(c, "get", "/api/crew/my/signups").json()
     assert [r["id"] for r in rows] == [su.id]
-    again = call(c, "post", "/api/crew/signups", {"name": "Casey", "email": "casey@example.org", "boat_id": world["mine"].id})
+    again = call(c, "post", "/api/crew/signups", {"name": "Casey", "email": "casey@example.org", "boat_id": world["mine"].id, "acknowledged": True})
     assert again.status_code == 409 and "Your requests" in again.json()["detail"]
 
 
@@ -327,9 +327,9 @@ def test_a_series_signup_counts_aboard_for_that_series_only(world, mail):
     c = sign_in("sam")
     info(c, world["mine"], 4)
     pub = client()
-    r = call(pub, "post", "/api/crew/signups", {"name": "Sid", "email": "sid@example.org", "boat_id": world["mine"].id, "series_id": ser.id})
+    r = call(pub, "post", "/api/crew/signups", {"name": "Sid", "email": "sid@example.org", "boat_id": world["mine"].id, "series_id": ser.id, "acknowledged": True})
     assert r.status_code == 200, r.content
-    again = call(pub, "post", "/api/crew/signups", {"name": "Sid", "email": "sid@example.org", "boat_id": world["mine"].id, "series_id": ser.id})
+    again = call(pub, "post", "/api/crew/signups", {"name": "Sid", "email": "sid@example.org", "boat_id": world["mine"].id, "series_id": ser.id, "acknowledged": True})
     assert again.status_code == 409
     su = CrewSignup.objects.get(email="sid@example.org")
     assert su.series_id == ser.id and su.race_id is None
@@ -346,7 +346,7 @@ def test_a_request_for_a_boat_nobody_has_claimed_waits_and_the_contact_is_told_o
     ghost = Boat.objects.create(name="Gumbercules", sail_number="99", contact_email="skip@example.org", is_member=True)
     pub = client()
     for n in (1, 2):
-        r = call(pub, "post", "/api/crew/signups", {"name": f"Sailor {n}", "email": f"s{n}@example.org", "boat_id": ghost.id})
+        r = call(pub, "post", "/api/crew/signups", {"name": f"Sailor {n}", "email": f"s{n}@example.org", "boat_id": ghost.id, "acknowledged": True})
         assert r.status_code == 200, r.content
     told = [m for m in mail if m[0] == "skip@example.org"]
     assert len(told) == 1 and "Gumbercules" in told[0][1] and "s1@example.org" not in told[0][2]

@@ -3240,6 +3240,11 @@ export interface components {
             event_id?: number | null;
             /** Series Id */
             series_id?: number | null;
+            /**
+             * Acknowledged
+             * @default false
+             */
+            acknowledged: boolean;
             /** Name */
             name: string;
             /** Email */

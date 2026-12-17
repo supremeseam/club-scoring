@@ -1,4 +1,5 @@
 import { Badge, Button, Card, Checkbox, Group, NumberInput, Select, SimpleGrid, Stack, Tabs, Text, Textarea, TextInput, Title } from "@mantine/core";
+import { SKIPPER_NOTICE } from "../../lib/crewTerms";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, useGet } from "../../api/client";
@@ -343,6 +344,7 @@ export default function SkipperHome() {
     <Stack>
       <Title order={2}>My boat's crew</Title>
       <Text c="dimmed" size="sm">You can change crew openings and contact details here. Your boat's name, rating and results are managed by the race committee.</Text>
+      <Text c="dimmed" size="xs">{SKIPPER_NOTICE}</Text>
       <Query q={q}>
         {(o) => (
           <Tabs value={tab} onChange={setTab}>

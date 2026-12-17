@@ -1,9 +1,10 @@
-import { Alert, Anchor, Badge, Button, Card, Code, CopyButton, Group, Modal, MultiSelect, Select, SegmentedControl, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Card, Checkbox, Code, CopyButton, Group, Modal, MultiSelect, Select, SegmentedControl, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
 import SeasonRaces from "../crew/SeasonRaces";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, useGet } from "../../api/client";
+import { BOARD_NOTICE, SAILOR_ACK } from "../../lib/crewTerms";
 import { useAuth } from "../../auth";
 import { useSite } from "../../components/Brand";
 import { Query, toastError, toastOk } from "../../components/bits";
@@ -67,6 +68,7 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
   const myName = user && user.display_name !== user.email && user.display_name !== user.username ? user.display_name : "";
   const [f, setF] = useState({ name: myName, email: user?.email ?? "", phone: "", experience: "", message: "", website: "" });
   const [busy, setBusy] = useState(false);
+  const [ack, setAck] = useState(false);
   const [done, setDone] = useState<{ token: string } | null>(null);
   const [error, setError] = useState("");
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.currentTarget.value });
@@ -80,7 +82,7 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
       const r = await api<{ token: string }>("/crew/signups", {
         method: "POST",
         body: { ...f, posting_id: target.posting_id ?? null, boat_id: boat ? Number(boat) : null,
-          series_id: target.series_id ?? null,
+          series_id: target.series_id ?? null, acknowledged: ack,
           race_id: race?.startsWith("race-") ? Number(race.slice(5)) : null, event_id: race?.startsWith("event-") ? Number(race.slice(6)) : null },
       });
       if (r.token) saveToken(r.token);
@@ -135,6 +137,7 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
               <label>Website<input tabIndex={-1} autoComplete="off" value={f.website} onChange={set("website")} /></label>
             </div>
             <Text size="xs" c="dimmed">Your name, email and phone are shown only to that boat's skipper and the race committee, never on the public page.</Text>
+            <Checkbox required checked={ack} onChange={(e) => setAck(e.currentTarget.checked)} label={SAILOR_ACK} />
             <Button type="submit" loading={busy}>Send request</Button>
           </Stack>
         </form>
@@ -259,6 +262,7 @@ export default function CrewBoard() {
       <div>
         <Title order={2}>Crew board</Title>
         <Text c="dimmed" size="sm">Boats that need crew, and races where sailors have offered to sail.</Text>
+        <Text c="dimmed" size="xs" mt={4}>{BOARD_NOTICE}</Text>
       </div>
       <Group gap="xs">
           <Button onClick={() => setTarget({ label: "any boat or race" })}>Offer to crew</Button>

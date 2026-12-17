@@ -192,7 +192,7 @@ def test_events_appear_on_the_public_board_and_can_be_signed_up_for(world):
     assert board["boats"][0]["postings"][0]["event_id"] == ev.id
     assert "SBYC" in board["boats"][0]["postings"][0]["race"]
     assert any(e["id"] == ev.id for e in c.get("/api/crew/options").json()["events"])
-    r = call(c, "post", "/api/crew/signups", {"name": "Casey", "email": "casey@example.org", "posting_id": post.id})
+    r = call(c, "post", "/api/crew/signups", {"name": "Casey", "email": "casey@example.org", "posting_id": post.id, "acknowledged": True})
     assert r.status_code == 200
     assert CrewSignup.objects.get().event_id == ev.id
     ev.active = False

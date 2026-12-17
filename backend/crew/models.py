@@ -114,6 +114,9 @@ class CrewSignup(models.Model):
     race = models.ForeignKey("racing.Race", null=True, blank=True, on_delete=models.CASCADE, related_name="crew_signups")
     event = models.ForeignKey("crew.OutsideEvent", null=True, blank=True, on_delete=models.CASCADE,
                               related_name="crew_signups")
+    # regular crew for one series only (no race or event): they count aboard on that series' races and no others
+    series = models.ForeignKey("racing.Series", null=True, blank=True, on_delete=models.CASCADE,
+                               related_name="crew_signups")
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                              related_name="crew_signups")
     name = models.CharField(max_length=80)

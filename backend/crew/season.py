@@ -107,7 +107,9 @@ def covers(su: CrewSignup, t: Target) -> bool:
     if su.status != "accepted":
         return False
     if su.race_id is None and su.event_id is None:
-        return True
+        if su.series_id is None:
+            return True                                           # the whole season
+        return t.kind == "race" and t.obj.series_id == su.series_id   # one series only
     return (t.kind == "race" and su.race_id == t.obj.pk) or (t.kind == "event" and su.event_id == t.obj.pk)
 
 
@@ -249,7 +251,7 @@ def sync_openings(boat: Boat) -> int:
         if (t.date - today).days > POST_WITHIN_DAYS:
             continue
         rid, eid = (t.obj.pk, None) if t.kind == "race" else (None, t.obj.pk)
-        aboard = sum(1 for su in regulars if rows.get((su.id, rid, eid), "in") != "out")
+        aboard = sum(1 for su in regulars if covers(su, t) and rows.get((su.id, rid, eid), "in") != "out")
         spots = max(0, (size_for(boat, t, size) or size) - 1 - aboard)
         post = _auto_posting(boat, t)
         note = f"Crew aboard so far: {aboard} regular, plus the skipper."
@@ -337,7 +339,7 @@ def run_reminders(today: date | None = None) -> dict:
         targets = by_boat.setdefault(su.boat_id, targets_for(su.boat))
         for t in targets:
             days = (t.date - today).days
-            if days > ASK_DAYS:
+            if days > ASK_DAYS or not covers(su, t):
                 continue
             row = row_for(su, t)
             if row is None:

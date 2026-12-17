@@ -308,3 +308,34 @@ def test_season_crew_can_leave_the_boat_and_become_available_again(world, mail):
     assert call(c, "post", f"/api/crew/my/signups/{su.id}/leave").status_code == 404           # no longer on a boat
     CrewPosting.objects.create(boat=world["other"], role="Crew", spots=1)
     assert [x["id"] for x in call(sign_in("olly"), "get", "/api/crew/skipper/signups").json()] == [su.id]
+
+
+def test_the_race_list_counts_sailors_open_to_any_race(world):
+    CrewSignup.objects.create(name="Any", email="any@example.org")
+    CrewSignup.objects.create(name="This", email="this@example.org", race=world["race"])
+    board = client().get("/api/crew/board").json()
+    assert board["open_to_any"] == 1
+    assert [r["volunteers"] for r in board["races"]] == [2]
+
+
+def test_a_series_signup_counts_aboard_for_that_series_only(world, mail):
+    from racing.models import Series
+    ser, races = series_of(world)
+    other = Series.objects.create(name="Fall Series", season=2026, status="active")
+    far = Race.objects.create(series=other, number=1, date=date.today() + timedelta(days=5))
+    season.set_racing(world["mine"], [far], True)
+    c = sign_in("sam")
+    info(c, world["mine"], 4)
+    pub = client()
+    r = call(pub, "post", "/api/crew/signups", {"name": "Sid", "email": "sid@example.org", "boat_id": world["mine"].id, "series_id": ser.id})
+    assert r.status_code == 200, r.content
+    again = call(pub, "post", "/api/crew/signups", {"name": "Sid", "email": "sid@example.org", "boat_id": world["mine"].id, "series_id": ser.id})
+    assert again.status_code == 409
+    su = CrewSignup.objects.get(email="sid@example.org")
+    assert su.series_id == ser.id and su.race_id is None
+    assert call(c, "get", "/api/crew/skipper/signups").json()[0]["race"] == f"{ser.name} (whole series)"
+    assert respond(c, su, "accepted").status_code == 200
+    spots = board_spots()
+    assert [spots[x.id] for x in races] == [2, 2, 2]          # 4 - skipper - Sid
+    assert spots[far.id] == 3                                  # Sid is not on the other series
+    assert call(c, "get", f"/api/crew/skipper/boats/{world['mine'].id}/roster").status_code == 200

@@ -1,6 +1,6 @@
 /** Shapes returned by /api/crew/* (those endpoints return plain JSON, so the types live here). */
 export type Posting = {
-  id: number; race_id: number | null; event_id?: number | null; race: string; race_date?: string | null;
+  id: number; race_id: number | null; event_id?: number | null; series_id?: number | null; race: string; race_date?: string | null;
   role: string; spots: number; experience: string; notes: string; interested?: number; is_open?: boolean; filled?: number;
 };
 export type BoardBoat = { boat_id: number; name: string; sail_number: string; design: string; fleet: string; notes: string; postings: Posting[] };

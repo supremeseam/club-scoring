@@ -3238,6 +3238,8 @@ export interface components {
             race_id?: number | null;
             /** Event Id */
             event_id?: number | null;
+            /** Series Id */
+            series_id?: number | null;
             /** Name */
             name: string;
             /** Email */

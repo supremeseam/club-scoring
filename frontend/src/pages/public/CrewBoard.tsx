@@ -9,7 +9,7 @@ import { useSite } from "../../components/Brand";
 import { Query, toastError, toastOk } from "../../components/bits";
 import { saveToken, STATUS_COLOR, type Board, type Options, type Posting, type SignupStatus } from "../../lib/crew";
 
-type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_id?: number; label: string };
+type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_id?: number; series_id?: number; label: string };
 
 function AlertSignup() {
   const opts = useGet<Options>("/crew/options");
@@ -61,6 +61,7 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
   const opts = useGet<Options>("/crew/options");
   const qc = useQueryClient();
   const [boat, setBoat] = useState<string | null>(target.boat_id ? String(target.boat_id) : null);
+  const seriesLocked = !!target.series_id;
   const [race, setRace] = useState<string | null>(target.race_id ? `race-${target.race_id}` : target.event_id ? `event-${target.event_id}` : null);
   // Signed in: start with the name and email on the account (still editable).
   const myName = user && user.display_name !== user.email && user.display_name !== user.username ? user.display_name : "";
@@ -79,6 +80,7 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
       const r = await api<{ token: string }>("/crew/signups", {
         method: "POST",
         body: { ...f, posting_id: target.posting_id ?? null, boat_id: boat ? Number(boat) : null,
+          series_id: target.series_id ?? null,
           race_id: race?.startsWith("race-") ? Number(race.slice(5)) : null, event_id: race?.startsWith("event-") ? Number(race.slice(6)) : null },
       });
       if (r.token) saveToken(r.token);
@@ -111,7 +113,8 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
         <form onSubmit={submit}>
           <Stack>
             {error && <Alert color="red">{error}</Alert>}
-            {!locked && (
+            {seriesLocked && <Text size="sm">You'll be regular crew on {target.label} for the whole series. You can say no to individual races later.</Text>}
+            {!locked && !seriesLocked && (
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <Select label="Boat" description="Leave empty to offer to crew on any boat" clearable searchable value={boat} onChange={setBoat}
                   data={(opts.data?.boats ?? []).map((b) => ({ value: String(b.id), label: `${b.name} (${b.sail_number})` }))} />
@@ -205,7 +208,7 @@ function PostingRow({ p, onJoin }: { p: Posting; onJoin: () => void }) {
 }
 
 /** A boat's openings, with a series of races folded into one line that opens on tap. */
-function PostingGroups({ postings, onJoin }: { postings: Posting[]; onJoin: (p: Posting) => void }) {
+function PostingGroups({ postings, onJoin, onJoinSeries }: { postings: Posting[]; onJoin: (p: Posting) => void; onJoinSeries: (seriesId: number, series: string) => void }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const groups: { key: string; series: string; items: Posting[] }[] = [];
   for (const p of postings) {
@@ -230,6 +233,9 @@ function PostingGroups({ postings, onJoin }: { postings: Posting[]; onJoin: (p: 
               </div>
               <Button size="compact-sm" variant="light" style={JOIN_BTN}>{shown ? "Hide" : "Show"}</Button>
             </Group>
+            {g.items[0].series_id && (
+              <Button size="compact-xs" variant="subtle" mt={2} onClick={() => onJoinSeries(g.items[0].series_id as number, g.series)}>Join this series</Button>
+            )}
             {shown && (
               <Stack gap="xs" mt="xs" pl="sm" style={{ borderLeft: "2px solid var(--mantine-color-gray-3)" }}>
                 {g.items.map((p) => <PostingRow key={p.id} p={p} onJoin={() => onJoin(p)} />)}
@@ -275,6 +281,7 @@ export default function CrewBoard() {
                   <Text size="xs" c="dimmed" mb={4}>{[boat.sail_number, boat.design, boat.fleet].filter(Boolean).join(" · ")}</Text>
                   {boat.notes && <Text size="sm" mb="xs" lineClamp={3}>{boat.notes}</Text>}
                   <PostingGroups postings={boat.postings}
+                    onJoinSeries={(sid, name) => setTarget({ boat_id: boat.boat_id, series_id: sid, label: `${boat.name}, ${name}` })}
                     onJoin={(p) => setTarget({ posting_id: p.id, boat_id: boat.boat_id, race_id: p.race_id ?? undefined, event_id: p.event_id ?? undefined, label: boat.name })} />
                   <Button mt="sm" size="compact-sm" variant="subtle" onClick={() => setTarget({ boat_id: boat.boat_id, label: boat.name })}>
                     Join this boat's crew for the whole season

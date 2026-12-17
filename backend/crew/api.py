@@ -54,6 +54,8 @@ def _target_label(p) -> str:
     """The race or outside event a posting, sign-up or answer is about ('' for any race)."""
     if p.race_id:
         return _race_label(p.race)
+    if getattr(p, "series_id", None):
+        return f"{p.series.name} (whole series)"
     return p.event.label() if p.event_id else ""
 
 
@@ -123,6 +125,7 @@ class SignupIn(Schema):
     boat_id: int | None = None
     race_id: int | None = None
     event_id: int | None = None
+    series_id: int | None = None                         # regular crew for one series of a boat
     name: str = Field(max_length=80)
     email: str = Field(max_length=254)
     phone: str = Field("", max_length=30)
@@ -243,7 +246,9 @@ def _filled(postings) -> dict[int, int]:
             signup__in=accepted, status="out")}
         for (boat_id, race_id, event_id), plist in groups.items():
             plist.sort(key=lambda p: (p.created_at, p.id))
+            race_series = plist[0].race.series_id if race_id else None
             recruits = sorted((s for s in accepted if s.boat_id == boat_id and s.race_id is None and s.event_id is None
+                               and (s.series_id is None or s.series_id == race_series)
                                and (s.posting_id is None or s.posting_id not in {q.id for q in plist})
                                and (s.id, race_id, event_id) not in outs),
                               key=lambda s: (s.accepted_at or s.created_at, s.id))
@@ -278,13 +283,14 @@ def board(request):
             "fleet": p.boat.default_fleet.name if p.boat.default_fleet else "",
             "notes": notes.get(p.boat_id, ""), "postings": []})
         b["postings"].append({"id": p.id, "race_id": p.race_id, "event_id": p.event_id, "race": _target_label(p),
-                              "race_date": _target_date(p), "role": p.role, "spots": p.spots - filled[p.id],
+                              "race_date": _target_date(p), "series_id": p.race.series_id if p.race_id else None, "role": p.role, "spots": p.spots - filled[p.id],
                               "experience": p.experience, "notes": p.notes, "interested": p.interested})
     volunteers = {r["race_id"]: r["n"] for r in CrewSignup.objects.filter(
         boat__isnull=True, status__in=["pending", "accepted"]).values("race_id").annotate(n=Count("id"))}
-    races = [{"race_id": r.id, "label": _race_label(r), "date": r.date, "volunteers": volunteers.get(r.id, 0)}
+    anywhere = CrewSignup.objects.filter(boat__isnull=True, race__isnull=True, event__isnull=True, status="pending").count()
+    # sailors open to any race count for every race, along with the ones who offered for that race in particular
+    races = [{"race_id": r.id, "label": _race_label(r), "date": r.date, "volunteers": volunteers.get(r.id, 0) + anywhere}
              for r in _upcoming_races().order_by("date")]
-    anywhere = CrewSignup.objects.filter(boat__isnull=True, race__isnull=True, status="pending").count()
     return {"boats": sorted(boats.values(), key=lambda x: x["name"].lower()), "races": races,
             "open_to_any": anywhere}
 
@@ -332,7 +338,12 @@ def create_signup(request, data: SignupIn):
         boat = get_object_or_404(Boat.objects.filter(managers__isnull=False).distinct(), pk=data.boat_id)             if data.boat_id else None
         race = get_object_or_404(_upcoming_races(), pk=data.race_id) if data.race_id else None
         event = get_object_or_404(season.upcoming_events(), pk=data.event_id) if data.event_id and not race else None
-    dup = CrewSignup.objects.filter(email__iexact=email, boat=boat, race=race, event=event, posting=posting) \
+    series = None
+    if data.series_id and posting is None and not race and not event:
+        if boat is None:
+            raise HttpError(422, "Choose a boat to join a series")
+        series = get_object_or_404(Series.objects.exclude(status=Series.Status.DRAFT), pk=data.series_id)
+    dup = CrewSignup.objects.filter(email__iexact=email, boat=boat, race=race, event=event, posting=posting, series=series) \
         .exclude(status__in=["withdrawn", "declined"])
     if dup.exists():
         if request.user.is_authenticated:
@@ -345,7 +356,7 @@ def create_signup(request, data: SignupIn):
     token = CrewSignup.new_token()
     user = request.user if request.user.is_authenticated else None
     su = CrewSignup.objects.create(
-        posting=posting, boat=boat, race=race, event=event, user=user, name=name, email=email, phone=data.phone.strip(),
+        posting=posting, boat=boat, race=race, event=event, series=series, user=user, name=name, email=email, phone=data.phone.strip(),
         experience=data.experience.strip(), message=data.message.strip(), token_hash=hash_token(token))
     log_event("crew_signup", request, boat=boat.id if boat else "-", race=race.id if race else "-",
               outside=event.id if event else "-")
@@ -546,7 +557,7 @@ def rsvp_answer(request, data: RsvpAnswerIn):
 @crew_router.get("/my/signups")
 def my_signups(request):
     _adopt_signups(request.user)
-    qs = CrewSignup.objects.filter(user=request.user).select_related("boat", "race", "race__series", "posting")
+    qs = CrewSignup.objects.filter(user=request.user).select_related("boat", "race", "race__series", "series", "posting")
     return [_signup_out(x) for x in qs]
 
 
@@ -604,7 +615,7 @@ def my_season_races(request, pk: int):
     """The coming races of the boat a season crew member is on, with their in/out for each."""
     su = _my_season_signup(request.user, pk)
     return [{"key": t.key, "label": t.label, "date": t.date, "status": season.status_of(su, t)}
-            for t in season.targets_for(su.boat)]
+            for t in season.targets_for(su.boat) if season.covers(su, t)]
 
 
 @crew_router.post("/my/signups/{pk}/races/{key}")
@@ -739,7 +750,7 @@ def _visible_signups(user):
     any_open = CrewPosting.objects.filter(boat__in=mine, is_open=True).exists()
     general = Q(boat__isnull=True, race__isnull=True) if any_open else Q(pk__in=[])
     return (CrewSignup.objects.filter(Q(boat__in=mine) | Q(boat__isnull=True, race_id__in=open_races) | general)
-            .exclude(status="withdrawn").select_related("boat", "race", "race__series", "posting").distinct())
+            .exclude(status="withdrawn").select_related("boat", "race", "race__series", "series", "posting").distinct())
 
 
 @skipper_router.get("/skipper/signups")

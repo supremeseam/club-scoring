@@ -343,7 +343,7 @@ def test_a_series_signup_counts_aboard_for_that_series_only(world, mail):
 
 def test_a_request_for_a_boat_nobody_has_claimed_waits_and_the_contact_is_told_once(world, mail):
     from boats.models import Boat
-    ghost = Boat.objects.create(name="Gumbercules", sail_number="99", contact_email="skip@example.org")
+    ghost = Boat.objects.create(name="Gumbercules", sail_number="99", contact_email="skip@example.org", is_member=True)
     pub = client()
     for n in (1, 2):
         r = call(pub, "post", "/api/crew/signups", {"name": f"Sailor {n}", "email": f"s{n}@example.org", "boat_id": ghost.id})

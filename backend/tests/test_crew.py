@@ -381,6 +381,10 @@ def test_any_boat_can_be_signed_up_to_but_only_skipper_login_boats_post_openings
     opts = client().get("/api/crew/options").json()
     assert {b["name"] for b in opts["boats"]} == {"Alba", "Brisa"}
     assert "Unregistered" in {b["name"] for b in opts["all_boats"]}               # still pickable by a new skipper
+    assert signup(client(), boat_id=lone.id).status_code == 404                    # not a member boat: not listed
+    lone.is_member = True
+    lone.save()
+    assert "Unregistered" in {b["name"] for b in client().get("/api/crew/options").json()["crew_boats"]}
     assert signup(client(), boat_id=lone.id).status_code == 200                    # waits until a skipper claims the boat
     assert lone.id not in {p["boat_id"] for p in client().get("/api/crew/board").json()["boats"]}
 

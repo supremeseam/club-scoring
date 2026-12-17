@@ -295,12 +295,18 @@ def board(request):
             "open_to_any": anywhere}
 
 
+def _crewable_boats():
+    """Boats a sailor can ask to crew on: club members' boats, and any boat that already has a skipper login."""
+    return Boat.objects.filter(active=True).filter(Q(is_member=True) | Q(managers__isnull=False)).distinct()
+
+
 @public_router.get("/options")
 def options(request):
     """Choices for the sign-up form."""
     registered = Boat.objects.filter(managers__isnull=False).distinct().order_by("name")
     return {"boats": list(registered.values("id", "name", "sail_number")),       # boats with a skipper login
             "all_boats": list(Boat.objects.order_by("name").values("id", "name", "sail_number")),
+            "crew_boats": list(_crewable_boats().order_by("name").values("id", "name", "sail_number")),
             "races": [{"id": r.id, "label": _race_label(r)} for r in _upcoming_races().order_by("date")],
             "events": [{"id": e.id, "label": e.label()} for e in season.upcoming_events()],
             "alerts_enabled": alerts.enabled()}
@@ -350,7 +356,7 @@ def create_signup(request, data: SignupIn):
         posting = get_object_or_404(CrewPosting, pk=data.posting_id, is_open=True)
         boat, race, event = posting.boat, posting.race, posting.event
     else:
-        boat = get_object_or_404(Boat, pk=data.boat_id) if data.boat_id else None
+        boat = get_object_or_404(_crewable_boats(), pk=data.boat_id) if data.boat_id else None
         race = get_object_or_404(_upcoming_races(), pk=data.race_id) if data.race_id else None
         event = get_object_or_404(season.upcoming_events(), pk=data.event_id) if data.event_id and not race else None
     series = None

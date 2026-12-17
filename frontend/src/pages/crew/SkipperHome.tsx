@@ -60,7 +60,7 @@ function RosterView({ boat }: { boat: BoatRow }) {
               </Group>
               {race.openings.map((o) => (
                 <Text key={o.id} size="sm" c={o.filled >= o.spots ? "dimmed" : "orange"}>
-                  {o.auto && race.size ? `Open spots (${race.size} aboard, minus you and your regulars)` : o.auto ? "Opening (a regular could not sail)" : "Opening"}: {o.role || "Crew"}, {o.filled} of {o.spots} filled
+                  Opening: {o.role || "Crew"}, {o.filled} of {o.spots} filled
                 </Text>
               ))}
               {race.crew.map((x) => {

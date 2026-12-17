@@ -3326,7 +3326,7 @@ export interface components {
             email: string;
             /**
              * Frequency
-             * @default daily
+             * @default weekly
              */
             frequency: string;
             /**

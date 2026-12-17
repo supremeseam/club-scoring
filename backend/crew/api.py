@@ -179,7 +179,7 @@ class PostingIn(Schema):
 class AlertIn(Schema):
     name: str = Field("", max_length=80)
     email: str = Field(max_length=254)
-    frequency: str = Field("daily", pattern="^(daily|weekly)$")
+    frequency: str = Field("weekly", pattern="^(daily|weekly)$")
     boat_ids: list[int] = Field([], max_length=40)          # boats to hear about straight away instead of in the digest
     website: str = Field("", max_length=200)
 
@@ -831,7 +831,14 @@ def skipper_roster(request, boat_id: int):
             row = rows.get((su.id, t.obj.pk if t.kind == "race" else None, t.obj.pk if t.kind == "event" else None))
             crew.append({"signup_id": su.id, "status": row.status if row else "in",
                          "answered_by": row.source if row else ""})
-        openings = [{"id": p.id, "role": p.role, "spots": p.spots, "filled": filled[p.id], "auto": p.auto}
+        regular_in = sum(1 for su in accepted if su.race_id is None and su.event_id is None and season.covers(su, t)
+                         and (rows.get((su.id, t.obj.pk if t.kind == "race" else None,
+                                        t.obj.pk if t.kind == "event" else None)) is None
+                              or rows[(su.id, t.obj.pk if t.kind == "race" else None,
+                                       t.obj.pk if t.kind == "event" else None)].status != "out"))
+        # an automatic opening is stored net of the regulars aboard; show the whole count so it reads "1 of 6 filled"
+        openings = [{"id": p.id, "role": p.role, "spots": p.spots + (regular_in if p.auto else 0),
+                     "filled": filled[p.id] + (regular_in if p.auto else 0), "auto": p.auto}
                     for p in postings if (p.race_id and t.kind == "race" and p.race_id == t.obj.pk)
                     or (p.event_id and t.kind == "event" and p.event_id == t.obj.pk)]
         size = season.size_for(boat, t)

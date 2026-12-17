@@ -177,7 +177,7 @@ class CrewAlert(models.Model):
     active = models.BooleanField(default=True)
     # Everything open arrives in one digest, daily or weekly. Boats in `boats` are followed: their openings are
     # emailed straight away instead, and left out of the digest.
-    frequency = models.CharField(max_length=6, default="daily", choices=[("daily", "Daily"), ("weekly", "Weekly")])
+    frequency = models.CharField(max_length=6, default="weekly", choices=[("daily", "Daily"), ("weekly", "Weekly")])
     last_digest_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

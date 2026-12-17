@@ -16,7 +16,7 @@ function AlertSignup() {
   const opts = useGet<Options>("/crew/options");
   const { user } = useAuth();
   const [f, setF] = useState({ name: user && user.display_name !== user.email && user.display_name !== user.username ? user.display_name : "",
-    email: user?.email ?? "", website: "", frequency: "daily", boat_ids: [] as number[] });
+    email: user?.email ?? "", website: "", frequency: "weekly", boat_ids: [] as number[] });
   const [state, setState] = useState<"idle" | "busy" | "sent">("idle");
   if (!opts.data?.alerts_enabled) return null;
   const submit = async (e: React.FormEvent) => {
@@ -224,7 +224,7 @@ function PostingGroups({ postings, onJoin, onJoinSeries }: { postings: Posting[]
   return (
     <Stack gap="xs">
       {groups.map((g) => {
-        if (g.items.length === 1) return <PostingRow key={g.key} p={g.items[0]} onJoin={() => onJoin(g.items[0])} />;
+        if (g.items.length === 1 && !(g.series && g.items[0].series_id)) return <PostingRow key={g.key} p={g.items[0]} onJoin={() => onJoin(g.items[0])} />;
         const shown = open[g.key] ?? false;
         const spots = Math.max(...g.items.map((p) => p.spots));
         return (
@@ -232,7 +232,7 @@ function PostingGroups({ postings, onJoin, onJoinSeries }: { postings: Posting[]
             <Group justify="space-between" wrap="nowrap" gap="xs" onClick={() => setOpen({ ...open, [g.key]: !shown })} style={{ cursor: "pointer" }}>
               <div style={{ minWidth: 0 }}>
                 <Text size="sm" fw={600}>{g.series || "Any race"}</Text>
-                <Text size="xs" c="dimmed">{g.items.length} races · up to {spots} spot{spots === 1 ? "" : "s"}</Text>
+                <Text size="xs" c="dimmed">{g.items.length} race{g.items.length === 1 ? "" : "s"} · up to {spots} spot{spots === 1 ? "" : "s"}</Text>
               </div>
               <Button size="compact-sm" variant="light" style={JOIN_BTN}>{shown ? "Hide" : "Show"}</Button>
             </Group>

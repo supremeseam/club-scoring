@@ -376,12 +376,13 @@ def test_offer_to_crew_anywhere_is_visible_only_to_skippers_with_an_open_posting
     assert call(sign_in("olly"), "get", "/api/crew/skipper/signups").json() == []
 
 
-def test_only_boats_with_a_skipper_login_can_be_signed_up_to(world):
+def test_any_boat_can_be_signed_up_to_but_only_skipper_login_boats_post_openings(world):
     lone = Boat.objects.create(name="Unregistered", sail_number="99")
     opts = client().get("/api/crew/options").json()
     assert {b["name"] for b in opts["boats"]} == {"Alba", "Brisa"}
     assert "Unregistered" in {b["name"] for b in opts["all_boats"]}               # still pickable by a new skipper
-    assert signup(client(), boat_id=lone.id).status_code == 404
+    assert signup(client(), boat_id=lone.id).status_code == 200                    # waits until a skipper claims the boat
+    assert lone.id not in {p["boat_id"] for p in client().get("/api/crew/board").json()["boats"]}
 
 
 def test_spots_left_updates_for_boat_level_signups_too(world):

@@ -324,6 +324,21 @@ def _adopt_signups(user) -> None:
         CrewSignup.objects.filter(user__isnull=True, email__iexact=email).update(user=user)
 
 
+def _invite_unclaimed_boat(boat: Boat) -> None:
+    """A sailor asked to crew on a boat nobody has claimed here yet: tell the boat's contact (at most once a week), so
+    they sign in and the waiting requests show up. The sailor's details stay private until the skipper is linked."""
+    if not boat.contact_email:
+        return
+    week_ago = timezone.now() - timedelta(days=7)
+    if CrewSignup.objects.filter(boat=boat, created_at__gte=week_ago).count() > 1:
+        return                                              # already told them about an earlier request this week
+    alerts.send_mail(boat.contact_email, f"A sailor wants to crew on {boat.name}",
+                     f"Someone has asked to join the crew of {boat.name} through the club's crew board.\n\n"
+                     f"To see the request and answer it, sign in on the club website with this email address "
+                     f"({settings.PUBLIC_URL.rsplit('/results', 1)[0]}/members/), then open the crew screen. "
+                     f"If your sign-in does not link to {boat.name}, ask the race committee to link you to the boat.\n")
+
+
 @public_router.post("/signups")
 def create_signup(request, data: SignupIn):
     _csrf(request)
@@ -335,7 +350,7 @@ def create_signup(request, data: SignupIn):
         posting = get_object_or_404(CrewPosting, pk=data.posting_id, is_open=True)
         boat, race, event = posting.boat, posting.race, posting.event
     else:
-        boat = get_object_or_404(Boat.objects.filter(managers__isnull=False).distinct(), pk=data.boat_id)             if data.boat_id else None
+        boat = get_object_or_404(Boat, pk=data.boat_id) if data.boat_id else None
         race = get_object_or_404(_upcoming_races(), pk=data.race_id) if data.race_id else None
         event = get_object_or_404(season.upcoming_events(), pk=data.event_id) if data.event_id and not race else None
     series = None
@@ -358,6 +373,8 @@ def create_signup(request, data: SignupIn):
     su = CrewSignup.objects.create(
         posting=posting, boat=boat, race=race, event=event, series=series, user=user, name=name, email=email, phone=data.phone.strip(),
         experience=data.experience.strip(), message=data.message.strip(), token_hash=hash_token(token))
+    if boat and not boat.managers.exists():
+        _invite_unclaimed_boat(boat)
     log_event("crew_signup", request, boat=boat.id if boat else "-", race=race.id if race else "-",
               outside=event.id if event else "-")
     return {"id": su.id, "token": token, "status": su.status}

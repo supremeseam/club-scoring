@@ -117,7 +117,7 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
             {!locked && !seriesLocked && (
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <Select label="Boat" description="Leave empty to offer to crew on any boat" clearable searchable value={boat} onChange={setBoat}
-                  data={(opts.data?.boats ?? []).map((b) => ({ value: String(b.id), label: `${b.name} (${b.sail_number})` }))} />
+                  data={(opts.data?.all_boats ?? opts.data?.boats ?? []).map((b) => ({ value: String(b.id), label: `${b.name} (${b.sail_number})` }))} />
                 <Select label="Race" description={boat ? "Leave empty to crew for the whole season. You can say no to individual races later." : "Leave empty for any race"} clearable searchable value={race} onChange={setRace}
                   data={[{ group: "Our races", items: (opts.data?.races ?? []).map((r) => ({ value: `race-${r.id}`, label: r.label })) },
                          { group: "Other clubs' events", items: (opts.data?.events ?? []).map((e) => ({ value: `event-${e.id}`, label: e.label })) }]} />

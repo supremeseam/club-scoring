@@ -339,3 +339,16 @@ def test_a_series_signup_counts_aboard_for_that_series_only(world, mail):
     assert [spots[x.id] for x in races] == [2, 2, 2]          # 4 - skipper - Sid
     assert spots[far.id] == 3                                  # Sid is not on the other series
     assert call(c, "get", f"/api/crew/skipper/boats/{world['mine'].id}/roster").status_code == 200
+
+
+def test_a_request_for_a_boat_nobody_has_claimed_waits_and_the_contact_is_told_once(world, mail):
+    from boats.models import Boat
+    ghost = Boat.objects.create(name="Gumbercules", sail_number="99", contact_email="skip@example.org")
+    pub = client()
+    for n in (1, 2):
+        r = call(pub, "post", "/api/crew/signups", {"name": f"Sailor {n}", "email": f"s{n}@example.org", "boat_id": ghost.id})
+        assert r.status_code == 200, r.content
+    told = [m for m in mail if m[0] == "skip@example.org"]
+    assert len(told) == 1 and "Gumbercules" in told[0][1] and "s1@example.org" not in told[0][2]
+    assert CrewSignup.objects.filter(boat=ghost).count() == 2
+    assert client().get("/api/crew/options").json()["all_boats"]

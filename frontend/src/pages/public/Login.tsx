@@ -68,7 +68,14 @@ export default function Login() {
               <Text size="sm" c="dimmed">{cfg?.app_name}</Text>
             </Stack>
             {expired && !err && <Alert color="blue">Your session ended. Please sign in again.</Alert>}
-            {err && <Alert color="red">{err}</Alert>}
+            {err && (
+              <Alert color="red">
+                {err}
+                <Text size="sm" mt={4}>
+                  No account yet? <Link to="/crew/join">Create a crew account</Link>. Skippers can <Link to="/crew/join">request a login</Link>.
+                </Text>
+              </Alert>
+            )}
             <TextInput label="Username" autoComplete="username" value={username} onChange={(e) => setU(e.currentTarget.value)} required />
             <PasswordInput label="Password" autoComplete="current-password" maxLength={256} value={password} onChange={(e) => setP(e.currentTarget.value)} required />
             {cfg?.require_2fa && (
@@ -77,7 +84,7 @@ export default function Login() {
             )}
             <Button type="submit" loading={busy} fullWidth size="md">Log in</Button>
             <Text size="xs" c="dimmed" ta="center">Forgot your password? Ask the race committee or a site administrator to reset it.</Text>
-            <Text size="xs" ta="center">Skipper or crew? <Link to="/crew/join">Request a login</Link></Text>
+            <Text size="sm" ta="center">New here? <Link to="/crew/join">Create a crew account</Link> or <Link to="/crew/join">request a skipper login</Link></Text>
           </Stack>
         </form>
       </Card>

@@ -13,6 +13,10 @@ test-results/
 club-data/
 .claude/*
 !.claude/settings.json
+# Spec Kit commands are shared with contributors.
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/speckit-*/
 .venv
 frontend/public/brand/*
 !frontend/public/brand/README.md

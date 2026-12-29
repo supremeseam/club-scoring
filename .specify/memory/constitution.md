@@ -68,4 +68,4 @@ This constitution overrides other practice documents except where `AGENTS.md` is
 pull request, approved by the maintainer, with a version bump: major for removing or redefining a principle, minor for
 adding one, patch for wording. It applies to new work; existing gaps are recorded and scheduled, not assumed met.
 
-**Version**: 1.0.0 | **Ratified**: pending maintainer review | **Last Amended**: 2026-12-29
+**Version**: 1.0.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-29

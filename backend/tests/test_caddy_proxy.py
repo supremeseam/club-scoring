@@ -72,11 +72,13 @@ def stack(tmp_path_factory):
                 "-v", f"{CADDYFILE}:/etc/caddy/Caddyfile:ro", "-v", f"{work / 'srv'}:/srv:ro",
                 "-v", f"{work / 'static'}:/static:ro", IMAGE)
         names.append(name)
-        for _ in range(50):                                   # up to ~10 s for Caddy to listen
+        for _ in range(50):                                   # up to ~10 s for Caddy to answer
+            # Docker accepts connections on a published port before Caddy listens behind it, then resets them, so
+            # only a complete HTTP response shows that Caddy is ready. Any status will do.
             try:
-                socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                raw(port, "/")
                 return port
-            except OSError:
+            except (OSError, http.client.HTTPException):
                 time.sleep(0.2)
         raise RuntimeError(_docker("logs", name, check=False).stderr)
 

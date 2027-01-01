@@ -27,6 +27,8 @@ test('skipping or moving the hooks is blocked', () => {
     'git push --no-verify',
     'git push origin main --no-verify',
     'git config core.hooksPath /tmp',
+    'git commit -m x \\\n  --no-verify',
+    'git push `\n  --no-verify',
     'bash -c "git commit --no-verify -m x"',
     "pwsh -Command 'git push --no-verify'",
   ]) assert.ok(blocked(c), c);

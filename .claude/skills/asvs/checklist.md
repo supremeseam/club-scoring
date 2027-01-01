@@ -159,7 +159,7 @@ First pass 2026-12-31, from the code. It is not a certificate, and a club's own 
 |---|---|---|---|
 | 14.1.1, 14.1.2, 14.2.4 | Data sorted by sensitivity, with rules | Open | Not written |
 | 14.2.1 | No personal data in addresses | Check | |
-| 14.2.2, 14.3.2 | Not cached | Open | Part of the API says so; the rest does not |
+| 14.2.2, 14.3.2 | Not cached | Open | |
 | 14.2.3 | No trackers | Met | None |
 | 14.3.1, 14.3.3 | Browser storage | Check | |
 

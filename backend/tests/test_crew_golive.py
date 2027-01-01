@@ -94,3 +94,13 @@ def test_one_address_has_a_ceiling_across_accounts(world, monkeypatch):
     assert signup(sam, boat_id=world["other"].id, email="a@example.org").status_code == 200
     assert signup(olly, boat_id=world["other"].id, email="b@example.org").status_code == 200
     assert signup(olly, boat_id=world["other"].id, email="c@example.org").status_code == 429
+
+
+def test_a_withdrawn_request_cannot_be_answered(world, mail):
+    c = client()
+    r = signup(c, boat_id=world["mine"].id).json()
+    call(c, "post", "/api/crew/signups/withdraw", {"token": r["token"]})
+    sam, count = sign_in("sam"), len(mail)
+    for answer in ("accepted", "declined"):
+        assert call(sam, "post", f"/api/crew/skipper/signups/{r['id']}/respond", {"status": answer}).status_code == 409
+    assert CrewSignup.objects.get().status == "withdrawn" and len(mail) == count

@@ -20,7 +20,7 @@ export function lint(files, dir) {
 // Which tests cover which part of the back end. Anything not listed runs the whole suite, about 20 seconds.
 const COVERS = [
   [/^backend\/scoring\//, ['scoring', 'pursuit', 'pursuit_race', 'api']],
-  [/^backend\/crew\//, ['crew', 'crew_alerts', 'crew_digest', 'crew_roster', 'crew_season', 'crew_series', 'roles']],
+  [/^backend\/crew\//, ['cognito', 'crew', 'crew_alerts', 'crew_digest', 'crew_golive', 'crew_roster', 'crew_season', 'crew_series', 'roles']],
   [/^backend\/accounts\//, ['auth_hardening', 'cognito', 'member_boats', 'roles', 'api']],
 ];
 

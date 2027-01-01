@@ -7,7 +7,7 @@ payments.
 
 | Login | Created by | Can do |
 |---|---|---|
-| **Nobody (no login)** | n/a | See the public board (`/crew`); sign up to crew; check or withdraw their own request with the private code shown after signing up (kept in their browser). |
+| **Nobody (no login)** | n/a | See the public board (`/crew`); sign up to crew. The answer comes by email; to follow or withdraw a request they sign in with the same email address. |
 | **Crew account** (optional) | The sailor, at `/crew/join` | Everything above, plus see and withdraw their own sign-ups from any device. |
 | **Skipper** | The race committee | For their linked boat(s) only: post/close openings (for any race or one specific race), edit crew notes and contact details, accept or decline requests. |
 | **Race committee** | A site administrator | Everything as before, plus *Crew board* in the menu: approve skipper requests, create/link skipper logins, delete spam. A committee member who also sails can be linked to their own boat(s) and then manages that boat's crew exactly like a skipper (see below). |
@@ -27,6 +27,9 @@ Accounts made in the Django admin are `rc`; accounts made through the site are n
    second boat, or unlinking one, is under *Skipper logins*.
 
 ## Members who skipper (Cognito sign-in with a club website)
+**Who can do what:** anyone can use the crew board and offer to crew. Managing a boat's crew is for club members.
+Before you link a boat by hand, make sure the person is a member.
+
 **No waiting when the email matches:** if the member's sign-in email is the *contact email* you hold on that boat (Boats
 page) and the boat name matches, they are linked as the boat's skipper immediately, since they proved they own that
 mailbox when they signed in. Keep boat contact emails up to date and most skippers never need approving. A rejected
@@ -39,8 +42,7 @@ sign-ups, including sailors' contact details. **Reject** if it is not theirs. Th
 committee" until you decide. You can still link or unlink boats by hand under *Boat links*.
 
 ## Regular crew for the season
-**Joining.** A sailor picks a boat on the crew board and leaves the race empty ("Join this boat's crew for the whole
-season"). When the skipper accepts, they are **regular crew**: they count as sailing every race the boat does, until
+**Joining.** A sailor picks a boat on the crew board and leaves the race empty ("Ask to crew all season"). When the skipper accepts, they are **regular crew**: they count as sailing every race the boat does, until
 they say otherwise. A sailor accepted for one race or event is on that one only and is never asked.
 
 **The roster.** On a boat's tab in *My boat's crew*, **Crew roster** lists the regular crew and, for each upcoming race
@@ -109,6 +111,10 @@ site, email or phone).
 
 In the app: a skipper sees a red count in the header and on the *Requests* tab until they respond or press
 *Mark all as seen*.
+
+By email (when `CREW_MAIL_FROM` is set): the skipper is told when someone asks to crew on their boat and when an accepted
+sailor withdraws; the sailor is told when a skipper accepts or declines. The request email names no sailor: the details
+are behind the skipper's sign-in. Offers for *any boat* are not emailed.
 
 ### Crew alerts by email
 Sailors can ask, on the crew board, to be emailed when a boat posts that it needs crew for a **specific race**

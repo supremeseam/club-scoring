@@ -36,8 +36,8 @@ const LINKS: [string, string][] = [
   ["/manage/courses", "Marks & courses"],
   ["/manage/crew", "Crew admin"],
 ];
-const SKIPPER_LINKS: [string, string][] = [["/skipper", "My boat's crew"]];
 const CREW_LINKS: [string, string][] = [["/crew/my", "My sign-ups"]];
+const SKIPPER_LINKS: [string, string][] = [["/skipper", "My boat's crew"], ...CREW_LINKS];
 
 export default function App() {
   const { user } = useAuth();
@@ -68,11 +68,11 @@ export default function App() {
       <AppShell.Header className="site-header">
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="lg" wrap="nowrap">
-            <Link to="/" className="site-brand">
+            <Link to="/" className={user ? "site-brand signed-in" : "site-brand"} aria-label={site?.app_name ?? "Race Results"}>
               <Burgee height={36} />
               <span className="name">{site?.app_name ?? "Race Results"}</span>
             </Link>
-            <Anchor component={Link} to="/crew" size="sm" fw={pathname === "/crew" ? 700 : 500} underline="hover">Crew board</Anchor>
+            <Anchor component={Link} to="/crew" size="sm" fw={pathname === "/crew" ? 700 : 500} underline="hover" style={user ? { whiteSpace: "nowrap" } : undefined}>Crew board</Anchor>
             {user && !user.must_change_password && (
               <Group gap="md" visibleFrom="md" wrap="nowrap">
                 {links.map(([to, label]) => (
@@ -104,7 +104,7 @@ export default function App() {
                   <Badge color="red" variant="filled" component={Link} to="/skipper" title="New crew requests">{user.unseen_requests}</Badge>
                 )}
                 {!cognito && <Button component={Link} to="/change-password" size="compact-sm" variant="subtle" visibleFrom="sm">Change password</Button>}
-                <Button size="compact-sm" variant="default" onClick={logout}>Log out</Button>
+                <Button size="compact-sm" style={{ flex: "none" }} variant="default" onClick={logout}>Log out</Button>
               </>
             ) : (
               <Button component={Link} to="/login" size="compact-sm" variant="light">Sign in</Button>
@@ -138,7 +138,7 @@ export default function App() {
             <Route path="/crew/join" element={<CrewJoin />} />
             <Route path="/crew/alerts" element={<CrewAlerts />} />
             <Route path="/crew/rsvp" element={<CrewRsvp />} />
-            <Route path="/crew/my" element={<RequireEditor role="crew"><MySignups /></RequireEditor>} />
+            <Route path="/crew/my" element={<RequireSignedIn><MySignups /></RequireSignedIn>} />
             <Route path="/skipper" element={<RequireEditor role={["skipper", ...COMMITTEE]}><SkipperHome /></RequireEditor>} />
             <Route path="/manage/crew" element={<RequireEditor role={["rc", "viewer"]}><CrewAdmin /></RequireEditor>} />
             <Route path="*" element={<Text>Page not found.</Text>} />

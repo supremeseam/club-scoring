@@ -4,7 +4,7 @@
  * Changing SAILOR_ACK does not need a code change elsewhere; the sign-up form shows whatever is here.
  */
 export const BOARD_NOTICE =
-  "The crew board is a place for members to find each other. The club does not check, approve or supervise skippers, boats or crew, and does not guarantee anyone's experience, equipment or safety.";
+  "The crew board is a place for skippers and crew to find each other. The club does not check, approve or supervise skippers, boats or crew, and does not guarantee anyone's experience, equipment or safety.";
 
 export const SAILOR_ACK =
   "I understand that the club only helps sailors and skippers find each other. Sailing involves risk of injury and loss. The skipper of each boat is in charge of that boat and of its crew's safety, and I take part at my own risk.";

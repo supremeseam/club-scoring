@@ -1,7 +1,7 @@
 """Crew board API. Four routers, mounted with different authentication in api/api.py:
 
   public_router   no login (CSRF still checked on writes); every write is rate limited and has a honeypot
-  crew_router     a signed-in crew account: only its own sign-ups
+  crew_router     any signed-in account (skippers and committee crew too): only its own sign-ups
   skipper_router  a signed-in skipper or race committee account: only the boats the committee linked to it, crew info only
   manage_router   race committee moderation (mounted under /api/manage)
 """
@@ -46,8 +46,7 @@ MAX_PENDING_PER_BOAT = 40
 
 # ---- helpers ------------------------------------------------------------------------------------------------
 def _upcoming_races():
-    return Race.objects.filter(status=Race.Status.SCHEDULED).exclude(series__status=Series.Status.DRAFT) \
-        .select_related("series")
+    return season.upcoming_races()
 
 
 def _target_label(p) -> str:
@@ -72,8 +71,12 @@ def _ip_hash(request) -> str:
 
 
 def _rate_limit(request, kind: str) -> None:
-    """Raise 429 when this address has made too many anonymous writes of this kind in the last hour."""
-    ip = _ip_hash(request)
+    """Raise 429 when this address has made too many writes of this kind in the last hour. Someone signed in is counted
+    by account, so people sharing the clubhouse Wi-Fi do not use up each other's requests."""
+    if request.user.is_authenticated:
+        ip = hmac.new(settings.SECRET_KEY.encode(), f"user:{request.user.pk}".encode(), hashlib.sha256).hexdigest()
+    else:
+        ip = _ip_hash(request)
     now = timezone.now()
     PublicAction.objects.filter(created_at__lt=now - timedelta(days=2)).delete()
     recent = PublicAction.objects.filter(kind=kind, ip_hash=ip, created_at__gte=now - timedelta(hours=1)).count()
@@ -268,7 +271,7 @@ def board(request):
     """Who needs crew. Counts and the skipper's own posting text only: no sailor's name or contact detail."""
     postings = (CrewPosting.objects.filter(is_open=True)
                 .select_related("boat", "boat__default_fleet", "race", "race__series", "event")
-                .filter(Q(race__isnull=True) | Q(race__status=Race.Status.SCHEDULED))
+                .filter(Q(race__isnull=True) | Q(race__status=Race.Status.SCHEDULED, race__date__gte=date.today()))
                 .filter(Q(event__isnull=True) | Q(event__active=True, event__date__gte=date.today()))
                 .exclude(race__series__status=Series.Status.DRAFT)
                 .annotate(interested=Count("signups", filter=Q(signups__status="pending"))))
@@ -346,6 +349,51 @@ def _invite_unclaimed_boat(boat: Boat) -> None:
                      f"If your sign-in does not link to {boat.name}, ask the race committee to link you to the boat.\n")
 
 
+# The emails below carry no sailor's contact details or message: those stay behind the skipper's sign-in.
+def _what(su: CrewSignup) -> str:
+    return _target_label(su) or "the whole season"
+
+
+def _tell_skipper_requested(su: CrewSignup) -> None:
+    to = season.skipper_email(su.boat)
+    if to:
+        alerts.send_mail(to, f"{su.boat.name}: someone wants to crew",
+                         f"A sailor has asked to crew on {su.boat.name} for {_what(su)}.\n\n"
+                         f"Sign in to see who it is and answer: {settings.PUBLIC_URL}/skipper\n")
+
+
+def _tell_skipper_withdrew(su: CrewSignup) -> None:
+    to = season.skipper_email(su.boat)
+    if to:
+        alerts.send_mail(to, f"{su.boat.name}: {su.name} has withdrawn",
+                         f"{su.name} is no longer crewing on {su.boat.name} for {_what(su)}.\n\n"
+                         f"See the roster: {settings.PUBLIC_URL}/skipper\n")
+
+
+def _tell_sailor_answer(su: CrewSignup, boat: Boat) -> None:
+    if su.status == "accepted":
+        contact = _contact_for(boat)
+        reach = "\n".join(contact[k] for k in ("name", "email", "phone", "note") if contact.get(k))
+        subject = f"You're on the crew of {boat.name}"
+        body = (f"Hello {su.name},\n\n{boat.name} has accepted you as crew for {_what(su)}.\n\nYour skipper:\n{reach}\n\n"
+                f"To see or change your sign-ups, sign in with this email address: {settings.PUBLIC_URL}/crew/my\n")
+    else:
+        subject = f"{boat.name} cannot take you this time"
+        body = (f"Hello {su.name},\n\n{boat.name} cannot take you as crew for {_what(su)}.\n\n"
+                f"Other boats may need crew: {settings.PUBLIC_URL}/crew\n")
+    alerts.send_mail(su.email, subject, body)
+
+
+def _withdraw(su: CrewSignup) -> None:
+    was_accepted = su.status == "accepted"
+    su.status = CrewSignup.Status.WITHDRAWN
+    su.save(update_fields=["status"])
+    if su.boat:
+        season.sync_openings(su.boat)
+        if was_accepted:
+            _tell_skipper_withdrew(su)
+
+
 @public_router.post("/signups")
 def create_signup(request, data: SignupIn):
     _csrf(request)
@@ -358,6 +406,8 @@ def create_signup(request, data: SignupIn):
     if data.posting_id is not None:
         posting = get_object_or_404(CrewPosting, pk=data.posting_id, is_open=True)
         boat, race, event = posting.boat, posting.race, posting.event
+        if (race and not _upcoming_races().filter(pk=race.pk).exists()) or (event and event.date < date.today()):
+            raise HttpError(409, "That race has already been sailed or is no longer scheduled")
     else:
         boat = get_object_or_404(_crewable_boats(), pk=data.boat_id) if data.boat_id else None
         race = get_object_or_404(_upcoming_races(), pk=data.race_id) if data.race_id else None
@@ -382,7 +432,9 @@ def create_signup(request, data: SignupIn):
     su = CrewSignup.objects.create(
         posting=posting, boat=boat, race=race, event=event, series=series, user=user, acknowledged_at=timezone.now(), name=name, email=email, phone=data.phone.strip(),
         experience=data.experience.strip(), message=data.message.strip(), token_hash=hash_token(token))
-    if boat and not boat.managers.exists():
+    if boat and boat.managers.exists():
+        _tell_skipper_requested(su)
+    elif boat:
         _invite_unclaimed_boat(boat)
     log_event("crew_signup", request, boat=boat.id if boat else "-", race=race.id if race else "-",
               outside=event.id if event else "-")
@@ -408,10 +460,7 @@ def signup_status(request, data: TokenIn):
 def signup_withdraw(request, data: TokenIn):
     _csrf(request)
     su = _by_token(data.token)
-    su.status = CrewSignup.Status.WITHDRAWN
-    su.save(update_fields=["status"])
-    if su.boat:
-        season.sync_openings(su.boat)
+    _withdraw(su)
     return _signup_out(su)
 
 
@@ -597,11 +646,7 @@ def my_boat_claims(request):
 @crew_router.post("/my/signups/{pk}/withdraw")
 def my_withdraw(request, pk: int):
     _adopt_signups(request.user)
-    su = get_object_or_404(CrewSignup, pk=pk, user=request.user)
-    su.status = CrewSignup.Status.WITHDRAWN
-    su.save(update_fields=["status"])
-    if su.boat:
-        season.sync_openings(su.boat)
+    _withdraw(get_object_or_404(CrewSignup, pk=pk, user=request.user))
     return {"ok": True}
 
 
@@ -798,12 +843,15 @@ def skipper_respond(request, pk: int, data: RespondIn):
             su.boat = boat
         elif data.status == "declined":
             raise HttpError(422, "This sailor offered to crew on any boat; ignore the request, or accept it for your boat")
-    if data.status == "accepted" and su.status != "accepted":
+    changed = data.status != su.status
+    if data.status == "accepted" and changed:
         su.accepted_at = timezone.now()
     su.status, su.seen_by_skipper = data.status, True
     su.save(update_fields=["boat", "status", "seen_by_skipper", "accepted_at"])
     if su.boat:
         season.sync_openings(su.boat)
+        if changed and su.status in ("accepted", "declined"):
+            _tell_sailor_answer(su, su.boat)
     return {"ok": True}
 
 

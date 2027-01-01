@@ -11,6 +11,7 @@ export default function MySignups() {
   const claims = useGet<MyBoatClaim[]>("/crew/my/boat-claims");
   const qc = useQueryClient();
   const withdraw = async (id: number) => {
+    if (!window.confirm("Withdraw this sign-up? If you were accepted, your place opens to others.")) return;
     try {
       await api(`/crew/my/signups/${id}/withdraw`, { method: "POST" });
       await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });
@@ -44,7 +45,7 @@ export default function MySignups() {
                     )}
                     {s.status === "accepted" && s.boat && !s.race_id && !s.event_id && <SeasonRaces signupId={s.id} boat={s.boat} />}
                   </div>
-                  {s.status !== "withdrawn" && <Button size="compact-sm" color="red" variant="light" onClick={() => withdraw(s.id)}>Withdraw</Button>}
+                  {s.status !== "withdrawn" && <Button size="compact-sm" style={{ flex: "none" }} color="red" variant="light" onClick={() => withdraw(s.id)}>Withdraw</Button>}
                 </Group>
               </Card>
             ))}

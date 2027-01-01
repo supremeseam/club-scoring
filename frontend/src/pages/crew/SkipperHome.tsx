@@ -188,7 +188,7 @@ function InfoForm({ boat }: { boat: BoatRow }) {
       <Textarea label="About your crew spot" description="Shown on the public crew board. e.g. relaxed Wednesday racing, beginners welcome" maxLength={500} autosize minRows={2} value={v.notes} onChange={set("notes")} />
       <Select label="How should accepted sailors reach you?" allowDeselect={false} value={v.contact_preference}
         onChange={(x) => setV({ ...v, contact_preference: (x ?? "app") as CrewInfo["contact_preference"] })}
-        data={[{ value: "app", label: "Through this site (they see your reply here)" }, { value: "email", label: "Email" }, { value: "phone", label: "Phone / text" }]} />
+        data={[{ value: "app", label: "I will contact them (my details stay private)" }, { value: "email", label: "Email" }, { value: "phone", label: "Phone / text" }]} />
       <SimpleGrid cols={{ base: 1, sm: 3 }}>
         <TextInput label="Contact name" maxLength={80} value={v.contact_name} onChange={set("contact_name")} />
         <TextInput label="Contact email" maxLength={254} value={v.contact_email} onChange={set("contact_email")} />
@@ -226,6 +226,7 @@ function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperO
     } catch (e) { toastError(e); }
   };
   const remove = async (p: Posting) => {
+    if (!window.confirm("Delete this opening? To stop taking requests but keep it, choose Close instead.")) return;
     try { await api(`/crew/skipper/postings/${p.id}`, { method: "DELETE" }); await refresh(); } catch (e) { toastError(e); }
   };
   return (
@@ -278,7 +279,9 @@ function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: number; 
     try {
       await api(`/crew/skipper/signups/${id}/respond`, { method: "POST", body: { status, boat_id } });
       await qc.invalidateQueries({ queryKey: ["/crew/skipper/signups"] });
+      for (const b of boats) void qc.invalidateQueries({ queryKey: [`/crew/skipper/boats/${b.id}/roster`] });
       onSeen();
+      toastOk(status === "accepted" ? "Accepted. They are on your roster." : "Declined");
     } catch (e) { toastError(e); }
   };
   const markSeen = async () => {
@@ -309,7 +312,7 @@ function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: number; 
                     {r.experience && <Text size="sm">Experience: {r.experience}</Text>}
                     {r.message && <Text size="sm">"{r.message}"</Text>}
                   </div>
-                  {!r.boat_id && !r.race_id && (
+                  {!r.boat_id && (
                     <Stack gap={4}>
                       {boats.map((b) => (
                         <Button key={b.id} size="compact-sm" color="green" disabled={r.status === "accepted"} onClick={() => respond(r.id, "accepted", b.id)}>
@@ -334,12 +337,44 @@ function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: number; 
   );
 }
 
+/** What a skipper still has to set up for a boat, first thing on the page. Gone once all three are done. */
+function SetupChecklist({ boat, goTo }: { boat: BoatRow; goTo: (section: "info" | "races") => void }) {
+  const races = useGet<SeriesRaces[]>(`/crew/skipper/boats/${boat.id}/races`);
+  if (!races.data) return null;
+  const steps = [
+    { done: !!boat.info.crew_size, text: "Say how many you take racing. Open spots are then posted for you.", section: "info" as const },
+    { done: races.data.some((g) => g.races.some((r) => r.racing)), text: "Tick the races you are sailing.", section: "races" as const },
+    { done: !!(boat.info.contact_email || boat.info.contact_phone), text: "Add your contact details, and choose what accepted crew see.", section: "info" as const },
+  ];
+  if (steps.every((s) => s.done)) return null;
+  return (
+    <Card withBorder>
+      <Title order={4}>Get {boat.name} ready for crew</Title>
+      <Text size="sm" c="dimmed" mb="xs">{steps.filter((s) => s.done).length} of {steps.length} done</Text>
+      <Stack gap="sm">
+        {steps.map((s, i) => (
+          <Group key={s.text} justify="space-between" wrap="nowrap">
+            <Text c={s.done ? "dimmed" : undefined}>{i + 1}. {s.text}</Text>
+            {s.done ? <Badge color="green" style={{ flex: "none" }}>done</Badge>
+              : <Button style={{ flex: "none" }} aria-label={`Do step ${i + 1}: ${s.text}`} onClick={() => goTo(s.section)}>Do this</Button>}
+          </Group>
+        ))}
+      </Stack>
+    </Card>
+  );
+}
+
 export default function SkipperHome() {
   const q = useGet<SkipperOverview>("/crew/skipper/overview");
   const { refresh } = useAuth();
   const qc = useQueryClient();
   const onSeen = () => { void refresh(); void qc.invalidateQueries({ queryKey: ["/crew/skipper/overview"] }); };
   const [tab, setTab] = useState<string | null>("requests");
+  const goTo = (boatId: number, section: string) => {
+    setTab(`boat-${boatId}`);
+    // after the tab has been drawn: a hidden panel cannot be scrolled to
+    setTimeout(() => document.getElementById(`${section}-${boatId}`)?.scrollIntoView({ behavior: "smooth" }), 50);
+  };
   return (
     <Stack>
       <Title order={2}>My boat's crew</Title>
@@ -347,6 +382,8 @@ export default function SkipperHome() {
       <Text c="dimmed" size="xs">{SKIPPER_NOTICE}</Text>
       <Query q={q}>
         {(o) => (
+          <Stack>
+          {o.boats.map((b) => <SetupChecklist key={b.id} boat={b} goTo={(s) => goTo(b.id, s)} />)}
           <Tabs value={tab} onChange={setTab}>
             <Tabs.List>
               <Tabs.Tab value="requests" rightSection={o.unseen ? <Badge color="red" variant="filled" size="sm">{o.unseen}</Badge> : null}>Requests</Tabs.Tab>
@@ -360,16 +397,17 @@ export default function SkipperHome() {
                   <RosterView boat={b} />
                   <Title order={4} mt="md">Openings</Title>
                   <PostingEditor boat={b} races={o.races} events={o.events} />
-                  <Title order={4} mt="md">Which races we are sailing</Title>
+                  <Title order={4} mt="md" id={`races-${b.id}`} style={{ scrollMarginTop: 80 }}>Which races we are sailing</Title>
                   <RacesPicker boat={b} />
                   <Title order={4} mt="md">Other clubs' events</Title>
                   <EventEntries boat={b} />
-                  <Title order={4} mt="md">About and contact</Title>
+                  <Title order={4} mt="md" id={`info-${b.id}`} style={{ scrollMarginTop: 80 }}>About and contact</Title>
                   <InfoForm boat={b} />
                 </Stack>
               </Tabs.Panel>
             ))}
           </Tabs>
+          </Stack>
         )}
       </Query>
     </Stack>

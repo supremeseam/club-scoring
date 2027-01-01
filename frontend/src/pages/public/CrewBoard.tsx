@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Card, Checkbox, Code, CopyButton, Group, Modal, MultiSelect, Select, SegmentedControl, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Card, Checkbox, Group, List, Modal, MultiSelect, Select, SegmentedControl, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
 import SeasonRaces from "../crew/SeasonRaces";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -8,7 +8,7 @@ import { BOARD_NOTICE, SAILOR_ACK } from "../../lib/crewTerms";
 import { useAuth } from "../../auth";
 import { useSite } from "../../components/Brand";
 import { Query, toastError, toastOk } from "../../components/bits";
-import { saveToken, STATUS_COLOR, type Board, type Options, type Posting, type SignupStatus } from "../../lib/crew";
+import { STATUS_COLOR, type Board, type Options, type Posting, type SignupStatus } from "../../lib/crew";
 
 type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_id?: number; series_id?: number; label: string };
 
@@ -69,7 +69,7 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
   const [f, setF] = useState({ name: myName, email: user?.email ?? "", phone: "", experience: "", message: "", website: "" });
   const [busy, setBusy] = useState(false);
   const [ack, setAck] = useState(false);
-  const [done, setDone] = useState<{ token: string } | null>(null);
+  const [done, setDone] = useState(false);
   const [error, setError] = useState("");
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.currentTarget.value });
   const locked = !!target.posting_id;
@@ -79,14 +79,13 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
     setError("");
     try {
       await api("/auth/csrf");
-      const r = await api<{ token: string }>("/crew/signups", {
+      await api("/crew/signups", {
         method: "POST",
         body: { ...f, posting_id: target.posting_id ?? null, boat_id: boat ? Number(boat) : null,
           series_id: target.series_id ?? null, acknowledged: ack,
           race_id: race?.startsWith("race-") ? Number(race.slice(5)) : null, event_id: race?.startsWith("event-") ? Number(race.slice(6)) : null },
       });
-      if (r.token) saveToken(r.token);
-      setDone(r);
+      setDone(true);
       await qc.invalidateQueries({ queryKey: ["/crew/board"] });
       await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });
     } catch (ex) {
@@ -100,15 +99,9 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
       {done ? (
         <Stack>
           <Alert color="green" title="Request sent">
-            The skipper or race committee will see it when they sign in. Come back to this page to check the answer;
-            this browser remembers your request{user ? ", and it is listed under My crew sign-ups" : ""}.
+            {opts.data?.alerts_enabled ? `We'll email ${f.email} when a skipper answers. ` : "The skipper or race committee will see it when they sign in. "}
+            {user ? "You can follow it under My sign-ups." : "To follow or withdraw it, sign in with that same email address and open My sign-ups."}
           </Alert>
-          {done.token && !user && (
-            <>
-              <Text size="sm">Want to check from another device? Keep this private code. Anyone with it can see or cancel the request.</Text>
-              <Group><Code>{done.token}</Code><CopyButton value={done.token}>{({ copy, copied }) => <Button size="compact-sm" variant="light" onClick={copy}>{copied ? "Copied" : "Copy"}</Button>}</CopyButton></Group>
-            </>
-          )}
           <Button onClick={onClose}>Done</Button>
         </Stack>
       ) : (
@@ -151,6 +144,7 @@ function MyRequests() {
   const q = useGet<SignupStatus[]>("/crew/my/signups");
   const qc = useQueryClient();
   const withdraw = async (id: number) => {
+    if (!window.confirm("Withdraw this sign-up? If you were accepted, your place opens to others.")) return;
     try {
       await api(`/crew/my/signups/${id}/withdraw`, { method: "POST" });
       toastOk("Request withdrawn");
@@ -176,7 +170,7 @@ function MyRequests() {
               )}
               {s.status === "accepted" && s.boat && !s.race_id && !s.event_id && <SeasonRaces signupId={s.id} boat={s.boat} />}
             </div>
-            <Button size="compact-sm" variant="light" color="red" onClick={() => withdraw(s.id)}>Withdraw</Button>
+            <Button size="compact-sm" style={{ flex: "none" }} variant="light" color="red" onClick={() => withdraw(s.id)}>Withdraw</Button>
           </Group>
         ))}
       </Stack>
@@ -205,7 +199,7 @@ function PostingRow({ p, onJoin }: { p: Posting; onJoin: () => void }) {
         </Text>
         {p.notes && <Text size="xs">{p.notes}</Text>}
       </div>
-      <Button size="compact-sm" style={JOIN_BTN} onClick={onJoin}>I'm in</Button>
+      <Button size="compact-sm" style={JOIN_BTN} onClick={onJoin}>{p.race_id ? "Ask to crew this race" : "Ask to crew"}</Button>
     </Group>
   );
 }
@@ -234,10 +228,10 @@ function PostingGroups({ postings, onJoin, onJoinSeries }: { postings: Posting[]
                 <Text size="sm" fw={600}>{g.series || "Any race"}</Text>
                 <Text size="xs" c="dimmed">{g.items.length} race{g.items.length === 1 ? "" : "s"} · up to {spots} spot{spots === 1 ? "" : "s"}</Text>
               </div>
-              <Button size="compact-sm" variant="light" style={JOIN_BTN}>{shown ? "Hide" : "Show"}</Button>
+              <Button size="compact-sm" variant="light" style={JOIN_BTN}>{shown ? "Hide races" : "See races"}</Button>
             </Group>
             {g.items[0].series_id && (
-              <Button size="compact-xs" variant="subtle" mt={2} onClick={() => onJoinSeries(g.items[0].series_id as number, g.series)}>Join this series</Button>
+              <Button size="compact-sm" variant="light" mt={4} onClick={() => onJoinSeries(g.items[0].series_id as number, g.series)}>Ask to crew this series</Button>
             )}
             {shown && (
               <Stack gap="xs" mt="xs" pl="sm" style={{ borderLeft: "2px solid var(--mantine-color-gray-3)" }}>
@@ -251,6 +245,42 @@ function PostingGroups({ postings, onJoin, onJoinSeries }: { postings: Posting[]
   );
 }
 
+/** Three steps for sailors, and the way in for someone with a boat. */
+function HowItWorks() {
+  const { user } = useAuth();
+  const emails = useGet<Options>("/crew/options").data?.alerts_enabled;
+  const [boat, setBoat] = useState(false);
+  const cognito = useSite().data?.auth_mode === "cognito";
+  return (
+    <Card withBorder>
+      <Title order={4} mb="xs">How to get a ride</Title>
+      <List type="ordered" spacing={4} styles={{ itemWrapper: { display: "inline" } }}>
+        <List.Item>Pick a boat or a race below.</List.Item>
+        <List.Item>Send your request. You don't need an account.</List.Item>
+        <List.Item>{emails ? "Get the skipper's answer by email." : "Sign in with the same email address to see the skipper's answer."}</List.Item>
+      </List>
+      <Group mt="sm">
+        {user?.manages_boats
+          ? <Button component={Link} to="/skipper" variant="light">Find crew for my boat</Button>
+          : <Button variant="light" aria-expanded={boat} onClick={() => setBoat((o) => !o)}>Have a boat that needs crew?</Button>}
+      </Group>
+      {boat && !user?.manages_boats && (
+        <Stack gap="xs" mt="sm">
+          <Text>Anyone can crew. Finding crew for your own boat is for club members.</Text>
+          <List type="ordered" spacing={4} styles={{ itemWrapper: { display: "inline" } }}>
+            {cognito
+              ? <List.Item>Sign in with your member account and add your boat to your profile on the club website.</List.Item>
+              : <List.Item>Ask the race committee for a skipper login.</List.Item>}
+            <List.Item>The race committee confirms you skipper the boat.</List.Item>
+            <List.Item>Come back here and choose "Find crew for my boat".</List.Item>
+          </List>
+          {!user && <Group><Button component={Link} to="/login">Sign in</Button></Group>}
+        </Stack>
+      )}
+    </Card>
+  );
+}
+
 export default function CrewBoard() {
   const board = useGet<Board>("/crew/board");
   const { user } = useAuth();
@@ -261,18 +291,19 @@ export default function CrewBoard() {
     <Stack>
       <div>
         <Title order={2}>Crew board</Title>
-        <Text c="dimmed" size="sm">Boats that need crew, and races where sailors have offered to sail.</Text>
-        <Text c="dimmed" size="xs" mt={4}>{BOARD_NOTICE}</Text>
+        <Text>Find a boat to sail on, or find crew for your own boat.</Text>
       </div>
+      <HowItWorks />
       <Group gap="xs">
-          <Button onClick={() => setTarget({ label: "any boat or race" })}>Offer to crew</Button>
+          <Button onClick={() => setTarget({ label: "any boat or race" })}>Offer to crew on any boat</Button>
           <Button variant="light" onClick={() => setAlertsOpen((o) => !o)}>{alertsOpen ? "Hide email alerts" : "Email me openings"}</Button>
-          {user?.role === "crew" && <Button component={Link} to="/crew/my" variant="light">My sign-ups</Button>}
+          {user && <Button component={Link} to="/crew/my" variant="light">My sign-ups</Button>}
           {!user && !cognito && <Button component={Link} to="/crew/join" variant="default">Skipper or crew account</Button>}
           {!user && cognito && <Button component={Link} to="/login" variant="default">Sign in</Button>}
       </Group>
-      {user?.role === "crew" && <MyRequests />}
+      {user && <MyRequests />}
       {alertsOpen && <AlertSignup />}
+      <Text c="dimmed" size="sm">{BOARD_NOTICE}</Text>
       <Query q={board}>
         {(b) => (
           <>
@@ -287,14 +318,15 @@ export default function CrewBoard() {
                   <PostingGroups postings={boat.postings}
                     onJoinSeries={(sid, name) => setTarget({ boat_id: boat.boat_id, series_id: sid, label: `${boat.name}, ${name}` })}
                     onJoin={(p) => setTarget({ posting_id: p.id, boat_id: boat.boat_id, race_id: p.race_id ?? undefined, event_id: p.event_id ?? undefined, label: boat.name })} />
-                  <Button mt="sm" size="compact-sm" variant="subtle" onClick={() => setTarget({ boat_id: boat.boat_id, label: boat.name })}>
-                    Join this boat's crew for the whole season
+                  <Button mt="sm" size="compact-sm" variant="light" onClick={() => setTarget({ boat_id: boat.boat_id, label: boat.name })}>
+                    Ask to crew all season
                   </Button>
                 </Card>
               ))}
             </SimpleGrid>
             {b.open_to_any > 0 && <Text size="sm" c="dimmed">{b.open_to_any} sailor{b.open_to_any === 1 ? " is" : "s are"} open to crewing on any boat, any race.</Text>}
             <Title order={4} mt="md">Upcoming races</Title>
+            <Text size="sm">Happy to sail on any boat? Offer for a race, and a skipper who needs crew can pick you.</Text>
             {b.races.length === 0 && <Text c="dimmed">No upcoming races are scheduled.</Text>}
             <SimpleGrid cols={{ base: 1, md: 2 }}>
               {b.races.map((r) => (
@@ -304,7 +336,7 @@ export default function CrewBoard() {
                       <Text fw={600}>{r.label}</Text>
                       <Text size="sm" c="dimmed">{r.volunteers} sailor{r.volunteers === 1 ? "" : "s"} offering to crew</Text>
                     </div>
-                    <Button size="compact-sm" variant="light" onClick={() => setTarget({ race_id: r.race_id, label: r.label })}>I can crew</Button>
+                    <Button size="compact-sm" variant="light" onClick={() => setTarget({ race_id: r.race_id, label: r.label })}>Offer to crew this race</Button>
                   </Group>
                 </Card>
               ))}

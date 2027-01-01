@@ -168,7 +168,7 @@ export default function CrewAdmin() {
               )}
             </Query>
             {!cognito && <Card withBorder><Title order={5} mb="xs">New skipper login</Title><CreateSkipper boats={boats} onDone={() => void reload()} /></Card>}
-            <Text size="xs" c="dimmed">{cognito && "People appear here after they first sign in. Link a boat to someone to let them manage its crew. "}Race committee accounts are listed too: link a boat to one and that person manages its crew under "My boat's crew", still with their committee access. To reset a password or disable a login, use the site admin, as for any account.</Text>
+            <Text size="xs" c="dimmed">{cognito && "People appear here after they first sign in. Link a boat to someone to let them manage its crew. Only link club members: this list also shows crew who are not members, so check first. "}Race committee accounts are listed too: link a boat to one and that person manages its crew under "My boat's crew", still with their committee access. To reset a password or disable a login, use the site admin, as for any account.</Text>
           </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="signups" pt="md">

@@ -64,6 +64,9 @@
 
 	# Single-page app: unknown paths fall back to index.html.
 	handle {
+		# Browsers check for a new page each time. Told nothing, they guess, and can show the old one for days after a deploy.
+		@page not path /assets/*
+		header @page Cache-Control "no-cache"
 		root * /srv
 		try_files {path} /index.html
 		file_server

@@ -213,3 +213,9 @@ def test_nothing_is_redirected_without_a_base_path_or_without_a_target(stack):
     no_base = stack(LEGACY_REDIRECT_BASE=NEW_HOME)
     for port in (no_target, no_base):
         assert raw(port, "/races/12")[0] == 200 and raw(port, "/races/12")[1] is None
+
+
+def test_browsers_check_for_a_new_page_after_a_deploy(without_secret):
+    for path in ("/", "/crew"):
+        with urllib.request.urlopen(f"http://127.0.0.1:{without_secret}{path}", timeout=10) as r:
+            assert r.read() == b"SPA-INDEX" and r.headers["Cache-Control"] == "no-cache"

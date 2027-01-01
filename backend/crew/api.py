@@ -356,14 +356,15 @@ def _nobody_told(su: CrewSignup) -> dict:
     and tell the race committee now. Returns what actually happened, for the page to say."""
     if not alerts.enabled():
         return {"skipper_told": False, "committee_told": False, "will_email": False}
-    su.wants_opening = True
+    # with an opening already there, its skipper sees the request at their next sign-in: there is no other one to wait for
+    su.wants_opening = su.posting_id is None and not spots.openings_for(su)
     su.save(update_fields=["wants_opening"])
     committee = bool(settings.CREW_COMMITTEE_EMAIL) and alerts.send_mail(
         settings.CREW_COMMITTEE_EMAIL, "Crew board: a sailor needs a boat",
         f"A sailor has offered to crew on {su.boat.name if su.boat else 'any boat'} for {_target_label(su) or 'any race'}, "
         f"but there is no skipper the crew board can email about it.\n\n"
         f"Sign in to see who it is, under Crew board, Sign-ups: {settings.PUBLIC_URL}/\n")
-    return {"skipper_told": False, "committee_told": committee, "will_email": True}
+    return {"skipper_told": False, "committee_told": committee, "will_email": su.wants_opening}
 
 
 def _tell_skipper_withdrew(su: CrewSignup) -> None:

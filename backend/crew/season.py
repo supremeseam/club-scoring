@@ -108,10 +108,9 @@ def pulled_out(boat: Boat, t: Target) -> bool:
     return BoatEvent.objects.filter(boat=boat, event=t.obj, entered=False).exists()
 
 
-def has_own_place(su: CrewSignup, t: Target) -> bool:
-    """A regular who was also accepted for this race alone: that request speaks for them, so they count once."""
-    return is_regular(su) and CrewSignup.objects.filter(
-        boat=su.boat, status="accepted", email__iexact=su.email.strip(), **t.filters).exists()
+def own_places(su: CrewSignup, t: Target):
+    """Requests for this race alone on which the same person was also accepted. Those speak for them: they count once."""
+    return CrewSignup.objects.filter(boat=su.boat, status="accepted", email__iexact=su.email.strip(), **t.filters)
 
 
 def is_regular(su: CrewSignup) -> bool:
@@ -307,7 +306,7 @@ def release_spot(su: CrewSignup, t: Target) -> bool:
     if post is not None and (post.removed or post.closed_by_skipper):
         return False
     if crew_size(su.boat):
-        return True                                              # sync_openings works out the spots from who is aboard
+        return not (post and post.own_spots)                     # sync_openings works out the spots from who is aboard
     if post is None:
         post = CrewPosting.objects.create(boat=su.boat, role="Crew", spots=1, auto=True, is_open=True,
                                           notes="A regular crew member cannot make this one.", **t.filters)
@@ -392,7 +391,8 @@ def tell_waiting_sailors() -> int:
         what = _when(t) if t else "any race this season"
         # no name from the form here: nobody has confirmed this address belongs to the person who typed it
         body = (f"Hello,\n\nYou offered to crew, and {post.boat.name} now has an opening for {what}.\n\n"
-                f"The skipper can see your offer. To ask for this opening yourself, go to the crew board: {settings.PUBLIC_URL}/crew\n\n"
+                + ("The skipper can see your request and will answer it.\n\n" if su.boat_id else
+                   f"The skipper can see your offer. To ask for this opening yourself, go to the crew board: {settings.PUBLIC_URL}/crew\n\n") +
                 f"This is the only email of this kind about that offer. To withdraw it, sign in with this email "
                 f"address: {settings.PUBLIC_URL}/crew/my\n")
         if not alerts.send_mail(su.email, f"{post.boat.name} has an opening for crew", body):
@@ -413,12 +413,14 @@ def answer(su: CrewSignup, t: Target, status: str, source: str) -> CrewRaceStatu
     row, _ = CrewRaceStatus.objects.get_or_create(signup=su, defaults={"status": "in"}, **t.filters)
     was_released, was = row.released, row.status
     row.status, row.source = status, source
-    if status == "out" and source in ("crew", "timeout") and is_regular(su) and was != "out" \
-            and not row.released and not has_own_place(su, t):
-        row.released = release_spot(su, t)
+    if status == "out" and source in ("crew", "timeout") and is_regular(su) and was != "out" and not row.released:
+        # their no covers a request for this race alone as well; its opening, if it had one, has the place back
+        back = [s.posting for s in own_places(su, t).select_related("posting") if s.posting and not s.posting.removed]
+        own_places(su, t).update(status=CrewSignup.Status.WITHDRAWN)
+        row.released = not back and release_spot(su, t)
         tell_skipper(su, t, f"{su.name} cannot sail {_when(t)}"
                             f"{' (no answer to the reminder)' if source == 'timeout' else ''}."
-                            + (" A spot has been opened for other crew." if row.released else ""))
+                            + (" A spot has been opened for other crew." if row.released or any(p.is_open for p in back) else ""))
     elif status == "in" and was_released:
         take_back_spot(su, t)
         row.released = False
@@ -446,7 +448,7 @@ def run_reminders(today: date | None = None) -> dict:
             if days > ASK_DAYS or not covers(su, t):
                 continue
             row = row_for(su, t)
-            if has_own_place(su, t):
+            if own_places(su, t).exists():
                 continue
             if row is None:
                 if days > DEADLINE_DAYS and ask_crew(su, t):

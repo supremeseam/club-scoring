@@ -69,6 +69,7 @@ describe("crew sign-up form", () => {
     expect(nobody).toContain("told the race committee");
     expect(nobody).toContain("email a@example.org if an opening becomes available");
     expect(sentMessage({ ...base, will_email: true }, "a@example.org", true)).not.toContain("committee");
+    expect(sentMessage({ ...base, skipper_told: false }, "a@example.org", true)).toContain("could not email the skipper");
     expect(sentMessage(base, "a@example.org", false)).not.toContain("email a@example.org");
   });
 });

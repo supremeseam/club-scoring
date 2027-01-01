@@ -64,6 +64,10 @@ export function sentMessage(sent: SignupSent, email: string, alertsOn: boolean):
     return `No skipper has an opening for this yet, or we have no way to email them. ${sent.committee_told ? "We have told the race committee. " : ""}`
       + `Your offer is saved, and we'll email ${email} if an opening becomes available.`;
   }
+  if (!sent.skipper_told) {
+    return `We could not email the skipper, but they will see your request when they sign in. ${sent.committee_told ? "We have told the race committee. " : ""}`
+      + `We'll email ${email} when a skipper answers.`;
+  }
   return `We've told the skipper. We'll email ${email} when a skipper answers.`;
 }
 

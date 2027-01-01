@@ -437,3 +437,43 @@ def test_an_opening_with_its_own_number_comes_back_when_the_boat_does(world, mai
     for racing, shown in ((False, {}), (True, {"Crew": 1})):
         assert call(sam, "post", url, {"race_ids": [world["race"].id], "racing": racing}).status_code == 200
         assert board_spots() == shown
+
+
+@pytest.mark.parametrize("size", [None, 3])
+def test_a_no_from_someone_with_two_requests_frees_their_place(world, mail, size):
+    enter(world, size=size)
+    sam, m, rid = sign_in("sam"), world["mine"], world["race"].id
+    BoatCrewInfo.objects.update_or_create(boat=m, defaults={"contact_email": "sam@example.org"})
+    p = post(sam, m, race_id=rid, role="Bow")
+    single = signup(client(), posting_id=p["id"]).json()["id"]
+    regular = signup(client(), boat_id=m.id).json()["id"]
+    for pk in (single, regular):
+        assert respond(sam, pk).status_code == 200
+    before = board_spots()
+    mail.clear()
+    season.answer(CrewSignup.objects.get(pk=regular), season.Target("race", world["race"]), "out", "crew")
+    assert len(to(mail, "sam@example.org")) == 1 and "cannot sail" in to(mail, "sam@example.org")[0][2]
+    assert call(sam, "get", f"/api/crew/skipper/boats/{m.id}/roster").json()["races"][0]["in_count"] == 0
+    assert board_spots() == {**before, "Bow": 1} and CrewSignup.objects.get(pk=single).status == "withdrawn"
+
+
+def test_no_follow_up_is_promised_for_an_opening_that_is_already_there(world, mail):
+    p = post(sign_in("sam"), world["mine"], race_id=world["race"].id, spots=2)       # sam has no email address on file
+    r = signup(client(), posting_id=p["id"]).json()
+    assert (r["skipper_told"], r["will_email"]) == (False, False)
+    call_command("crew_cron")
+    assert to(mail, "casey@example.org") == []
+    signup(client(), boat_id=world["other"].id, race_id=world["race"].id, email="early@example.org")
+    post(sign_in("olly"), world["other"], race_id=world["race"].id)
+    call_command("crew_cron")
+    assert len(to(mail, "early@example.org")) == 1 and "To ask for this opening" not in to(mail, "early@example.org")[0][2]
+
+
+def test_the_skipper_is_not_told_a_spot_opened_when_their_number_stands(world, mail):
+    enter(world, size=3)
+    ann = CrewSignup.objects.create(boat=world["mine"], name="Ann", email="ann@example.org", status="accepted")
+    season.run_reminders()
+    edit(sign_in("sam"), CrewPosting.objects.get(), spots=2)
+    mail.clear()
+    season.answer(ann, season.Target("race", world["race"]), "out", "crew")
+    assert board_spots() == {"Crew": 2} and "spot has been opened" not in to(mail, "sam@example.org")[0][2]

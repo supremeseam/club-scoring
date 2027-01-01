@@ -855,6 +855,8 @@ def skipper_respond(request, pk: int, data: RespondIn):
             su.boat = boat
         elif data.status == "declined":
             raise HttpError(422, "This sailor offered to crew on any boat; ignore the request, or accept it for your boat")
+    if su.status == "withdrawn":                            # they left while the skipper's page was open
+        raise HttpError(409, "This sailor has withdrawn their request")
     changed = data.status != su.status
     if data.status == "accepted" and changed:
         su.accepted_at = timezone.now()

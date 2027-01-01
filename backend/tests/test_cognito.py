@@ -16,7 +16,7 @@ from django.test import Client
 from accounts import cognito
 from accounts.models import AccountProfile, ExternalIdentity
 from boats.models import Boat
-from crew.models import BoatManager
+from crew.models import BoatManager, CrewSignup
 from racing.models import Race, Series
 
 pytestmark = pytest.mark.django_db
@@ -309,3 +309,21 @@ def test_settings_refuse_unsafe_or_malformed_sign_in_links(bad):
 def test_sign_in_links_may_point_at_another_https_site():
     out = _links_with(AUTH_MODE="cognito", COGNITO_POOLS=f"{POOL}:{CLIENT}", COGNITO_SIGN_IN_LINKS="Club site|https://www.example.org/members/")
     assert out.returncode == 0, out.stderr
+
+
+def test_signups_are_counted_per_person_with_a_token():
+    boat = Boat.objects.create(name="Alba", sail_number="12")
+    BoatManager.objects.create(user=User.objects.create_user("skip"), boat=boat)
+    c = Client(enforce_csrf_checks=True)
+    csrf = c.get("/api/auth/csrf").json()["csrfToken"]
+
+    def ask(tok, email):
+        extra = {"HTTP_AUTHORIZATION": f"Bearer {tok}"} if tok else {}
+        return c.post("/api/crew/signups", json.dumps({"name": "Casey", "email": email, "boat_id": boat.id, "acknowledged": True}),
+                      content_type="application/json", HTTP_X_CSRFTOKEN=csrf, **extra).status_code
+
+    one, two = token(sub="p-1"), token(sub="p-2", email="two@example.org")
+    assert [ask(one, f"a{i}@example.org") for i in range(7)] == [200] * 6 + [429]
+    assert ask(two, "two@example.org") == 200 and ask(None, "nobody@example.org") == 200
+    assert CrewSignup.objects.get(email="two@example.org").user.external_identity.subject == "p-2"
+    assert ask(token(sub="p-1", exp=-10), "late@example.org") == 200            # an expired token is just a visitor

@@ -39,5 +39,5 @@ jobs:
       - run: node .githooks/secret-scan.mjs --all
       - name: Semgrep, problems added by this change
         env:
-          SINCE: ${{ github.event.pull_request.base.sha || 'origin/main~1' }}
+          SINCE: ${{ github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || 'origin/main' }}
         run: node .githooks/semgrep.mjs --since "$SINCE"

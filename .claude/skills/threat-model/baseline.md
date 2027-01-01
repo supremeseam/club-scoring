@@ -29,9 +29,9 @@ is taken; and a careless change, by a person or an agent, to a public repository
 |---|---|---|
 | Contact details or payments in a public page, CSV or PDF | Public schemas list their fields; a test checks | `backend/api/`, `test_api.py` |
 | A skipper reads another boat's crew | Ownership is checked through `BoatManager` | `crew/api.py`, `test_crew.py` |
-| A scorer or viewer sees crew contact details | Refused for `/manage/crew/` | `api/permissions.py`, `test_roles.py` |
+| A scorer sees crew contact details | Refused for `/manage/crew/`. Viewers can read them, so give that login only to people who may | `api/permissions.py`, `test_roles.py` |
 | Real data committed to the public repository | Ignored folders, a hygiene test, the secret scan | `test_repo_hygiene.py`, `.githooks/` |
-| Details kept for ever | Season clear-out command; sender addresses stored as a salted hash for two days | `docs/CREW.md` |
+| Details kept for ever | Season clear-out command; sender addresses stored as a salted hash for two days | `docs/RUNBOOK.md`, `docs/CREW.md` |
 
 ## The API
 | What could go wrong | What stops it | Where |

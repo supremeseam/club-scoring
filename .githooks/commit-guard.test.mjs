@@ -27,9 +27,11 @@ test('skipping or moving the hooks is blocked', () => {
     'git push --no-verify',
     'git push origin main --no-verify',
     'git config core.hooksPath /tmp',
+    'bash -c "git commit --no-verify -m x"',
+    "pwsh -Command 'git push --no-verify'",
   ]) assert.ok(blocked(c), c);
 });
 
 test('ordinary commits, pushes and dry runs are not', () => {
-  for (const c of ['git commit -m x', 'git push -n', 'git push origin main', 'git status']) assert.ok(!blocked(c), c);
+  for (const c of ['git commit -m x', 'git push -n', 'git push origin main', 'git status', 'git commit -m "explain --no-verify"', 'bash -c "git status"']) assert.ok(!blocked(c), c);
 });

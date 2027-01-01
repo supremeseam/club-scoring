@@ -42,7 +42,10 @@ Open <http://localhost:5173>. Plain npm/uv commands, so they work in PowerShell.
 |---|---|
 | `npm run dev` | Django + Vite with hot reload |
 | `npm run seed` | migrate + demo data |
-| `npm test` | pytest + `tsc` + Vitest |
+| `npm test` | pytest + `tsc` + Vitest + the git hook tests |
+| `npm run test:py:fast` | pytest only, in parallel (about 20 seconds) |
+| `npm run lint` | ruff and oxlint |
+| `npm run review` | AI review of the branch's commits, as before each push |
 | `npm run e2e` | Playwright (phone viewport) against the running dev stack |
 | `npm run gen:api` | re-export `openapi.json` and regenerate `frontend/src/api/schema.d.ts` |
 | `npm run createsuperuser` | create an editor/admin account |

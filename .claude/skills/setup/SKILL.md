@@ -7,8 +7,8 @@ description: Get a fresh clone of this repository running - tools, packages, git
 
 Finished means the app opens with demo data, the tests pass and the git hooks are on.
 
-1. Check the tools: `git`, `node` 22 or newer, `python` 3.12 or newer and [uv](https://docs.astral.sh/uv/). Say what is
-   missing and ask before installing anything.
+1. Check the tools: `git`, `node` 22 or newer, `python` 3.12 or newer and [uv](https://docs.astral.sh/uv/), which the
+   scripts call through Python: `python -m uv --version`. Say what is missing and ask before installing anything.
 2. `npm install` creates `.env`, installs both halves and turns on the git hooks. `git config --get core.hooksPath` should then
    say `.githooks`.
 3. `npm run seed` loads demo data, and `npm run dev` serves http://localhost:5173. Both use `data/`. If that folder already

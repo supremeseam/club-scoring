@@ -1,4 +1,4 @@
-// What the git hooks run in this repository. The other files in .githooks are the same in ayc-website and club-scoring.
+// What the git hooks run in this repository. The other files in .githooks are shared with another repository.
 import { existsSync } from 'node:fs';
 import { which } from './lib.mjs';
 

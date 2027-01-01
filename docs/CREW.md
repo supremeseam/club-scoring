@@ -137,7 +137,8 @@ address people use (including a `/results` prefix if the app lives under one) be
 
 - Every anonymous write (sign-up, skipper request, crew registration) needs the site's CSRF token, includes a
   hidden "honeypot" field that real people never fill, and is limited per address per hour (sign-ups 6, skipper
-  requests 3, registrations 3). Only a salted hash of the address is stored, and it is deleted after two days.
+  requests 3, registrations 3). Someone signed in gets 6 sign-ups an hour on their own account, with at most 30 an
+  hour from one address across all accounts. Only a salted hash of the address is stored, and it is deleted after two days.
 - One sailor can't sign up for the same target twice, and a boat holds at most 40 waiting requests.
 - Field lengths are capped, emails validated, and passwords follow the same policy as every other account.
 - Spam that gets through: delete it under *Crew board, Sign-ups*.

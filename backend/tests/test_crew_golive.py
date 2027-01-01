@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import pytest
 from django.contrib.auth.models import User
 
+from crew import api
 from crew.models import BoatCrewInfo, CrewPosting, CrewSignup
 
 from .test_crew import call, client, sign_in, signup, world  # noqa: F401
@@ -74,3 +75,22 @@ def test_signed_in_people_do_not_share_one_limit(world):
         assert signup(sam, boat_id=world["other"].id, email=f"p{i}@example.org").status_code == 200
     assert signup(sam, boat_id=world["other"].id, email="late@example.org").status_code == 429
     assert signup(olly, boat_id=world["mine"].id, email="olly@example.org").status_code == 200
+
+
+def test_making_accounts_one_after_another_does_not_lift_the_limits(world):
+    c = client()
+    codes = []
+    for i in range(4):
+        r = call(c, "post", "/api/crew/register", {"username": f"chain{i}", "name": "Chain", "email": f"chain{i}@example.org",
+                                                   "password": "a-long-made-up-pass-42"})
+        codes.append(r.status_code)
+        c.csrf = c.cookies["csrftoken"].value
+    assert codes == [200, 200, 200, 429]
+
+
+def test_one_address_has_a_ceiling_across_accounts(world, monkeypatch):
+    monkeypatch.setitem(api.LIMITS, "signup_addr", 2)
+    sam, olly = sign_in("sam"), sign_in("olly")
+    assert signup(sam, boat_id=world["other"].id, email="a@example.org").status_code == 200
+    assert signup(olly, boat_id=world["other"].id, email="b@example.org").status_code == 200
+    assert signup(olly, boat_id=world["other"].id, email="c@example.org").status_code == 429

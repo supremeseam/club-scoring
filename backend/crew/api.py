@@ -25,6 +25,7 @@ from ninja.errors import HttpError
 
 from accounts.audit import log_event
 from accounts.ip import client_ip
+from accounts import cognito
 from accounts.cognito import require_password_mode
 from accounts.models import AccountProfile, account_role
 from boats.models import Boat
@@ -39,8 +40,9 @@ crew_router = Router()
 skipper_router = Router()
 manage_router = Router()
 
-# anonymous writes allowed per address per hour
-LIMITS = {"signup": 6, "skipper_req": 3, "register": 3, "alert": 5}
+# public writes allowed per address per hour; for someone signed in, sign-ups count per account ("signup_user"), with a
+# wider limit per address ("signup_addr") so that making more accounts does not lift it
+LIMITS = {"signup": 6, "signup_user": 6, "signup_addr": 30, "skipper_req": 3, "register": 3, "alert": 5}
 MAX_PENDING_PER_BOAT = 40
 
 
@@ -70,13 +72,23 @@ def _ip_hash(request) -> str:
     return hmac.new(settings.SECRET_KEY.encode(), client_ip(request).encode(), hashlib.sha256).hexdigest()
 
 
-def _rate_limit(request, kind: str) -> None:
-    """Raise 429 when this address has made too many writes of this kind in the last hour. Someone signed in is counted
-    by account, so people sharing the clubhouse Wi-Fi do not use up each other's requests."""
-    if request.user.is_authenticated:
-        ip = hmac.new(settings.SECRET_KEY.encode(), f"user:{request.user.pk}".encode(), hashlib.sha256).hexdigest()
-    else:
-        ip = _ip_hash(request)
+def _signed_in(request) -> User | None:
+    """Who is signed in on a public route. Those have no auth step, so in Cognito mode the token is read here."""
+    user = cognito.user_from_request(request) if settings.AUTH_MODE == "cognito" else request.user
+    return user if user is not None and user.is_authenticated and user.is_active else None
+
+
+def _limit_signups(request, user: User | None) -> None:
+    """Someone signed in is counted by account, so people on the clubhouse Wi-Fi do not use up each other's requests."""
+    if user is None:
+        return _rate_limit(request, "signup")
+    _rate_limit(request, "signup_user", hmac.new(settings.SECRET_KEY.encode(), f"user:{user.pk}".encode(), hashlib.sha256).hexdigest())
+    _rate_limit(request, "signup_addr")
+
+
+def _rate_limit(request, kind: str, who: str = "") -> None:
+    """Raise 429 when this address (or `who`, a hash) has made too many writes of this kind in the last hour."""
+    ip = who or _ip_hash(request)
     now = timezone.now()
     PublicAction.objects.filter(created_at__lt=now - timedelta(days=2)).delete()
     recent = PublicAction.objects.filter(kind=kind, ip_hash=ip, created_at__gte=now - timedelta(hours=1)).count()
@@ -417,18 +429,18 @@ def create_signup(request, data: SignupIn):
         if boat is None:
             raise HttpError(422, "Choose a boat to join a series")
         series = get_object_or_404(Series.objects.exclude(status=Series.Status.DRAFT), pk=data.series_id)
+    user = _signed_in(request)
     dup = CrewSignup.objects.filter(email__iexact=email, boat=boat, race=race, event=event, posting=posting, series=series) \
         .exclude(status__in=["withdrawn", "declined"])
     if dup.exists():
-        if request.user.is_authenticated:
-            _adopt_signups(request.user)
+        if user:
+            _adopt_signups(user)
             raise HttpError(409, "You have already signed up for this. You can see it under \"Your requests\".")
         raise HttpError(409, "You have already signed up for this")
     if boat and CrewSignup.objects.filter(boat=boat, status="pending").count() >= MAX_PENDING_PER_BOAT:
         raise HttpError(409, "This boat has plenty of requests waiting. Try another boat or a race.")
-    _rate_limit(request, "signup")
+    _limit_signups(request, user)
     token = CrewSignup.new_token()
-    user = request.user if request.user.is_authenticated else None
     su = CrewSignup.objects.create(
         posting=posting, boat=boat, race=race, event=event, series=series, user=user, acknowledged_at=timezone.now(), name=name, email=email, phone=data.phone.strip(),
         experience=data.experience.strip(), message=data.message.strip(), token_hash=hash_token(token))

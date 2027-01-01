@@ -69,8 +69,8 @@ def send_mail(to: str, subject: str, body: str) -> bool:
 
 
 def send_confirmation(alert: CrewAlert) -> bool:
-    body = (
-        f"Hello {alert.name or 'sailor'},\n\n"
+    body = (                                                 # nothing typed into the form is repeated here
+        "Hello,\n\n"
         "Someone asked for crew-opening alerts to be sent to this address. If that was you, confirm here:\n\n"
         f"{_link('confirm', alert.email)}\n\n"
         f"Then you will get a {alert.frequency} email listing the boats that need crew"

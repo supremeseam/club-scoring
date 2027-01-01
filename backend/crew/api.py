@@ -541,10 +541,10 @@ def alert_subscribe(request, data: AlertIn):
         # Already on the list: change nothing (anyone could type this address) and mail a settings link to the owner.
         alerts.send_manage_link(alert)
         return {"ok": True}
-    if data.name.strip():
+    if data.name.strip() and not alert.confirmed:
         alert.name = data.name.strip()[:80]
-    alert.active, alert.frequency = True, data.frequency
-    alert.save(update_fields=["name", "active", "frequency"])
+    alert.active, alert.confirmed, alert.frequency = True, False, data.frequency      # the mailbox has to say yes each time
+    alert.save(update_fields=["name", "active", "confirmed", "frequency"])
     _set_followed(alert, data.boat_ids)
     alerts.send_confirmation(alert)
     log_event("crew_alert_requested", request)

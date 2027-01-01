@@ -40,6 +40,8 @@ body {
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
+/* signed in on a phone: the menu and Log out need the room the name takes */
+@media (max-width: 36em) { .site-brand.signed-in .name { display: none; } }
 :root[data-mantine-color-scheme="dark"] .site-brand { color: var(--mantine-color-white); }
 
 /* the burgee on a light tile so it reads on dark backgrounds too */

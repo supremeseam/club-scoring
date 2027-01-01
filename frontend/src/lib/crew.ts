@@ -36,15 +36,3 @@ export type BoatClaimRow = { id: number; user_id: number; name: string; email: s
 export type MyBoatClaim = { id: number; boat_id: number; boat: string; sail_number: string };
 
 export const STATUS_COLOR: Record<string, string> = { pending: "yellow", accepted: "green", declined: "gray", withdrawn: "gray" };
-
-/** Sign-up tokens for people without an account live only in this browser. */
-const KEY = "crew-signup-tokens";
-export function savedTokens(): string[] {
-  try { return JSON.parse(localStorage.getItem(KEY) ?? "[]"); } catch { return []; }
-}
-export function saveToken(token: string) {
-  try { localStorage.setItem(KEY, JSON.stringify([...savedTokens(), token].slice(-20))); } catch { /* private mode */ }
-}
-export function forgetToken(token: string) {
-  try { localStorage.setItem(KEY, JSON.stringify(savedTokens().filter((t) => t !== token))); } catch { /* private mode */ }
-}

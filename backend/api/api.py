@@ -76,7 +76,7 @@ class RoleAuth(SessionAuth):
 
 editor_auth = RoleAuth(("rc", "scorer", "viewer"))    # committee; permissions.py limits scorer and viewer
 skipper_auth = RoleAuth(("skipper", "rc", "scorer", "viewer"))  # committee: only the boats linked to that account
-crew_auth = RoleAuth(("crew",))
+crew_auth = RoleAuth(("crew", "skipper", "rc", "scorer", "viewer"))    # anyone signed in may crew; own sign-ups only
 account_auth = RoleAuth(("rc", "scorer", "viewer", "skipper", "crew"), allow_must_change=True)    # /auth/me, change-password, logout
 api = NinjaAPI(title="Club Scoring API", version="1.0", auth=None, docs_url="/docs")
 

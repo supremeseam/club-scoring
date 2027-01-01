@@ -10,8 +10,8 @@ it running. `README.md` describes the app and `CONTRIBUTING.md` how to send a ch
 - It does what was asked, and you saw it work. For a screen, that means looking at it, on a phone width too. If you could
   not look, say so.
 - New behaviour has a test that fails without it. `npm run lint`, `npm run test:py:fast` and `npm run test:web` pass.
-- It still meets OWASP ASVS 5.0.0 Level 2 where it touches sign-in, roles, contact details, payments or deployment. The
-  `asvs` skill has the checklist, and says why Level 2.
+- It adds no new gap against OWASP ASVS 5.0.0 Level 2 where it touches sign-in, roles, contact details, payments or
+  deployment. The `asvs` skill has the checklist, including the gaps already known, and says why Level 2.
 - `README.md`, the matching file in `docs/` and, when screens change, `docs/RACE-COMMITTEE-GUIDE.md` are still true.
 - You have said what you did not check. A failing test is reported as it is, not skipped or loosened, because a green run
   that hides a fault is worse than a red one.
@@ -80,9 +80,11 @@ of a public repository.
 ## Review
 - Every commit runs lint, tests for what changed, a secret scan and Semgrep's OWASP rules. Every push gets an AI review of
   the whole branch against `docs/REVIEW.md` by a fresh reviewer, and serious findings stop it. CI repeats all but the AI
-  review, with every test. `.githooks/` holds the checks, and `npm install` turns them on.
+  review, with every test except `npm run e2e`. `.githooks/` holds the checks, and `npm install` turns them on.
+  If a hook prints `NOT REVIEWED`, or that a check did not run, the work still went through: tell the maintainer, and do
+  not describe it as reviewed or scanned.
 - Your own opinion of your own work does not count as that review: you would repeat the assumptions you built it on. If
-  you want an early look, run `npm run review`.
+  you want an early look, commit and run `npm run review`; it reads committed work only.
 - Do not skip the hooks (`--no-verify`) or loosen a check or test to get through. If you think a finding is wrong, show it
   to the maintainer and let them decide. If a second attempt does not clear it, stop and ask rather than trying again.
 - One agent can do most work here alone. Use another for the independent review, or to search widely in parallel.

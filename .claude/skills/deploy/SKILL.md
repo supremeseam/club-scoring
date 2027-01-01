@@ -17,4 +17,5 @@ if racing is under way, and a fresh backup if there is a migration.
 migrations.
 
 **After:** follow the checks in `docs/RUNBOOK.md`. It is done when the results page opens, someone can sign in, and what
-changed works. `docs/RUNBOOK.md` also covers going back and restoring a backup.
+changed works. `docs/RUNBOOK.md` also covers restoring a backup. It has no steps for going back to an
+earlier version, so agree those with the maintainer before deploying.

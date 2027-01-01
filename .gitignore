@@ -17,6 +17,24 @@ club-data/
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/speckit-*/
+!.claude/skills/api-change/
+!.claude/skills/asvs/
+!.claude/skills/deploy/
+!.claude/skills/prd/
+!.claude/skills/scoring-change/
+!.claude/skills/setup/
+!.claude/skills/threat-model/
+# The shared reviewer and guards. Listed one by one, so nothing private in .claude/ is added by accident.
+!.claude/agents/
+.claude/agents/*
+!.claude/agents/reviewer.md
+!.claude/commands/
+.claude/commands/*
+!.claude/commands/review.md
+!.claude/hooks/
+.claude/hooks/*
+!.claude/hooks/commit-guard.mjs
+!.claude/hooks/readonly-guard.mjs
 .venv
 frontend/public/brand/*
 !frontend/public/brand/README.md

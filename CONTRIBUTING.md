@@ -9,7 +9,10 @@ using the software, which is MIT licensed. Small, focused pull requests are welc
 
 Quick rules:
 
-- `npm test` must pass (pytest, `tsc`, Vitest). Scoring changes need a test in `backend/tests/test_scoring.py` with hand-checked expected values.
+- `npm install` turns on the git hooks: lint, related tests, a secret scan and Semgrep at each commit, and an AI review
+  of your branch at each push, by your own AI tool if you have one. CI runs the same checks, except the AI review.
+- Using an AI coding agent? Point it at `AGENTS.md`. What a review looks for is in `docs/REVIEW.md`.
+- `npm test` must pass (pytest, `tsc`, Vitest and the hook tests). Scoring changes need a test in `backend/tests/test_scoring.py` with hand-checked expected values.
 - Keep scoring in `backend/scoring/` (no Django imports). The UI only displays what the API returns.
 - After changing API schemas run `npm run gen:api` and commit `openapi.json` and `frontend/src/api/schema.d.ts`.
 - Never put club-specific names, colours or domains in code; use settings in `.env` (see `docs/CONFIGURATION.md`).

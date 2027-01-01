@@ -6,6 +6,7 @@ import sys
 import time
 
 import pytest
+from django.conf import global_settings
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -388,3 +389,10 @@ def test_demo_seed_refuses_to_run_in_production():
 def test_totp_is_optional_and_still_works_when_enabled():
     make_user()
     assert login(new_client()).status_code == 200                    # off by default
+
+
+def test_the_real_settings_keep_a_slow_password_hash():
+    """The other tests use a fast hash (backend/conftest.py); this reads what a club actually runs."""
+    from config import settings as real
+    hashers = getattr(real, "PASSWORD_HASHERS", global_settings.PASSWORD_HASHERS)
+    assert hashers[0].endswith(("PBKDF2PasswordHasher", "Argon2PasswordHasher", "ScryptPasswordHasher"))

@@ -1,21 +1,43 @@
+# The backstop: the same checks as the git hooks, for work that arrives without them. It does not run the AI review.
 name: CI
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   backend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
       - run: uv sync --project backend
+      - run: uvx ruff@0.17.8 check --select E9,F63,F7,F82 --exclude .venv backend
       - run: uv run --project backend python -m pytest backend -q
-      - run: uvx pip-audit --project backend || uvx pip-audit -r <(uv export --project backend --no-hashes --no-dev)
+      # CVE-2026-137940 (Pillow) has no fixed release yet; agreed with the maintainer 2026-12-31. Remove this once one is out.
+      - run: uvx pip-audit -r <(uv export --project backend --no-hashes --no-dev) --ignore-vuln CVE-2026-137940
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22 }
       - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run lint
       - run: npm --prefix frontend run typecheck
       - run: npm --prefix frontend run test
       - run: npm --prefix frontend audit --omit=dev --audit-level=high
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22 }
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+      - run: node --test .githooks/*.test.mjs
+      - run: node .githooks/secret-scan.mjs --all
+      - name: Semgrep, problems added by this change
+        env:
+          SINCE: ${{ github.event.pull_request.base.sha || 'origin/main~1' }}
+        run: node .githooks/semgrep.mjs --since "$SINCE"

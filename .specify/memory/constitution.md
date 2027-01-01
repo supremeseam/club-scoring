@@ -11,10 +11,11 @@ Day-to-day rules for agents and contributors are in `AGENTS.md`; where it is str
   races or series it affects. Published results MUST NOT change silently.
 - Scoring code MUST stay independent of the web framework (`backend/scoring/`). The UI displays what the API returns.
 
-### II. Security: OWASP ASVS 5.0.0, Level 1
-- ASVS Level 1 is the target. Specs that touch authentication, sessions, access control, input, files, cryptography,
-  personal data or configuration MUST list the applicable requirement IDs (for example `v5.0.0-1.2.5`) and say how
-  each is verified, by a test where practical.
+### II. Security: OWASP ASVS 5.0.0, Level 2
+- ASVS Level 2 is the target, because the app stores people's contact details, login accounts and payment
+  records. Specs that touch authentication, sessions, access control, input, files, cryptography, personal data or
+  configuration MUST list the applicable requirement IDs (for example `v5.0.0-1.2.5`) and say how each is verified, by
+  a test where practical.
 - A requirement that is not met MUST be recorded in `docs/SECURITY-DEVIATIONS.md` with the reason, the risk and who
   accepted it. A plan MUST NOT claim conformance that nobody has checked.
 - Every endpoint declares its role and has tests for anonymous and wrong-role callers. Public responses carry no
@@ -68,4 +69,4 @@ This constitution overrides other practice documents except where `AGENTS.md` is
 pull request, approved by the maintainer, with a version bump: major for removing or redefining a principle, minor for
 adding one, patch for wording. It applies to new work; existing gaps are recorded and scheduled, not assumed met.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-29
+**Version**: 2.0.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-31

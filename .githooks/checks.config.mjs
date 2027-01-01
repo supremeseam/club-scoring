@@ -21,7 +21,7 @@ export function lint(files, dir) {
 const COVERS = [
   [/^backend\/scoring\//, ['scoring', 'pursuit', 'pursuit_race', 'api']],
   [/^backend\/crew\//, ['crew', 'crew_alerts', 'crew_digest', 'crew_roster', 'crew_season', 'crew_series', 'roles']],
-  [/^backend\/accounts\//, ['auth_hardening', 'cognito', 'roles', 'api']],
+  [/^backend\/accounts\//, ['auth_hardening', 'cognito', 'member_boats', 'roles', 'api']],
 ];
 
 export function tests(files) {

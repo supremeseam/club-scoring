@@ -8,6 +8,7 @@ const TURN_ON = 'git config core.hooksPath .githooks';
 function problem(command) {
   // Ignore message text: heredocs, PowerShell here-strings, then quoted strings. A command quoted for another shell is kept.
   const c = command
+    .replace(/[\\`]\r?\n/g, ' ') // a command continued on the next line
     .replace(/(\s-(?:[a-z]*c|command)\s+)(['"])([\s\S]*?)\2/gi, (s, flag, q, inner) => (/\b(?:ba|z)?sh\b|powershell|pwsh/i.test(command) ? `${flag}${inner}` : s))
     .replace(/<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2\b/g, ' ')
     .replace(/@(['"])\r?\n[\s\S]*?\n\1@/g, ' ')

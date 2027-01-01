@@ -29,5 +29,19 @@
       "Bash(npm publish*)",
       "Bash(docker compose*)"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/commit-guard.mjs\" || exit 2",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
   }
 }

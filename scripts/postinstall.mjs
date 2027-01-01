@@ -1,8 +1,9 @@
-// Root postinstall: create .env, install the front end, then sync the Python env (needs uv).
+// Root postinstall: turn on the git hooks, create .env, install the front end, then sync the Python env (needs uv).
 import { spawnSync } from "node:child_process";
 
 const run = (cmd, args) => spawnSync(cmd, args, { stdio: "inherit", shell: true }).status === 0;
 
+await import("./enable-hooks.mjs");
 await import("./ensure-env.mjs");
 if (!run("npm", ["--prefix", "frontend", "install"])) process.exit(1);
 

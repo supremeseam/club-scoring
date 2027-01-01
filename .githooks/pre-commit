@@ -1,0 +1,3 @@
+#!/bin/sh
+# Lint, tests, secret scan and Semgrep on what is being committed. Turned on by the normal install.
+exec node "$(git rev-parse --show-toplevel)/.githooks/pre-commit.mjs"

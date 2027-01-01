@@ -1,0 +1,3 @@
+#!/bin/sh
+# Independent AI review of the branch before it leaves this computer. Turned on by the normal install.
+exec node "$(git rev-parse --show-toplevel)/.githooks/pre-push.mjs"

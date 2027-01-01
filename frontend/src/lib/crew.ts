@@ -12,7 +12,9 @@ export type SignupStatus = {
   race: string; race_id: number | null; event_id?: number | null; role: string; message: string; created: string;
   skipper_contact?: { name?: string; email?: string; phone?: string; note?: string };
 };
-export type SignupFull = SignupStatus & { name: string; email: string; phone: string; experience: string; seen: boolean };
+export type SignupFull = SignupStatus & { name: string; email: string; phone: string; experience: string; seen: boolean; boat_ids: number[] };
+/** Who heard about a new request, so the page can say what happens next. */
+export type SignupSent = { id: number; token: string; status: string; skipper_told?: boolean; committee_told?: boolean; will_email?: boolean };
 export type CrewInfo = { notes: string; contact_name: string; contact_email: string; contact_phone: string; contact_preference: "app" | "email" | "phone"; crew_size: number | null };
 export type SkipperOverview = {
   boats: { id: number; name: string; sail_number: string; design: string; info: CrewInfo; postings: Posting[] }[];

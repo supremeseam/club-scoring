@@ -1,8 +1,8 @@
 import { Badge, Button, Card, Checkbox, Group, NumberInput, Select, SimpleGrid, Stack, Tabs, Text, Textarea, TextInput, Title } from "@mantine/core";
 import { SKIPPER_NOTICE } from "../../lib/crewTerms";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { api, useGet } from "../../api/client";
+import { useRef, useState } from "react";
+import { api, ApiError, useGet } from "../../api/client";
 import { useAuth } from "../../auth";
 import { Query, toastError, toastOk } from "../../components/bits";
 import { STATUS_COLOR, type CrewInfo, type EventEntry, type Posting, type Roster, type SeriesRaces, type SignupFull, type SkipperOverview } from "../../lib/crew";
@@ -200,7 +200,7 @@ function InfoForm({ boat }: { boat: BoatRow }) {
   );
 }
 
-function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperOverview["races"]; events: SkipperOverview["events"] }) {
+export function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperOverview["races"]; events: SkipperOverview["events"] }) {
   const qc = useQueryClient();
   const [v, setV] = useState<Omit<Posting, "id" | "race"> & { series_id?: number | null }>({ ...EMPTY });
   const [editing, setEditing] = useState<number | null>(null);
@@ -211,22 +211,28 @@ function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperO
     setV({ race_id: p.race_id, event_id: p.event_id ?? null, role: p.role, spots: p.spots, experience: p.experience, notes: p.notes, is_open: p.is_open ?? true });
   };
   const cancel = () => { setEditing(null); setV({ ...EMPTY }); };
+  // the ref stops a second tap that lands before the button is redrawn as busy
+  const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const add = async () => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
     try {
       if (editing) await api(`/crew/skipper/postings/${editing}`, { method: "PUT", body: v });
       else await api(`/crew/skipper/boats/${boat.id}/postings`, { method: "POST", body: v });
       cancel();
       await refresh();
-    } catch (e) { toastError(e); }
+    } catch (e) { toastError(e); } finally { sending.current = false; setBusy(false); }
   };
   const toggle = async (p: Posting) => {
     try {
-      await api(`/crew/skipper/postings/${p.id}`, { method: "PUT", body: { race_id: p.race_id, event_id: p.event_id ?? null, role: p.role, spots: p.spots, experience: p.experience, notes: p.notes, is_open: !p.is_open } });
+      await api(`/crew/skipper/postings/${p.id}`, { method: "PUT", body: { race_id: p.race_id, event_id: p.event_id ?? null, role: p.role, spots: p.is_open ? p.spots : Math.max(1, p.spots), experience: p.experience, notes: p.notes, is_open: !p.is_open } });
       await refresh();
     } catch (e) { toastError(e); }
   };
   const remove = async (p: Posting) => {
-    if (!window.confirm("Delete this opening? To stop taking requests but keep it, choose Close instead.")) return;
+    if (!window.confirm("Delete this opening? Crew you accepted stay on your roster. Sailors still waiting for an answer are emailed that it is gone. To stop taking requests but keep it, choose Close instead.")) return;
     try { await api(`/crew/skipper/postings/${p.id}`, { method: "DELETE" }); await refresh(); } catch (e) { toastError(e); }
   };
   return (
@@ -263,7 +269,7 @@ function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperO
         </SimpleGrid>
         <Textarea mt="xs" label="Notes" maxLength={500} autosize minRows={1} value={v.notes} onChange={(e) => setV({ ...v, notes: e.currentTarget.value })} />
         <Group mt="sm">
-          <Button onClick={add}>{editing ? "Save changes" : "Post opening"}</Button>
+          <Button onClick={add} loading={busy}>{editing ? "Save changes" : "Post opening"}</Button>
           {editing && <Button variant="default" onClick={cancel}>Cancel</Button>}
         </Group>
       </Card>
@@ -271,18 +277,24 @@ function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperO
   );
 }
 
-function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: number; name: string }[] }) {
+export function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: number; name: string }[] }) {
   const q = useGet<SignupFull[]>("/crew/skipper/signups");
   const qc = useQueryClient();
   const [openOnly, setOpenOnly] = useState(true);
-  const respond = async (id: number, status: string, boat_id?: number) => {
+  const respond = async (id: number, status: string, boat_id?: number, over = false) => {
     try {
-      await api(`/crew/skipper/signups/${id}/respond`, { method: "POST", body: { status, boat_id } });
+      await api(`/crew/skipper/signups/${id}/respond`, { method: "POST", body: { status, boat_id, over } });
       await qc.invalidateQueries({ queryKey: ["/crew/skipper/signups"] });
       for (const b of boats) void qc.invalidateQueries({ queryKey: [`/crew/skipper/boats/${b.id}/roster`] });
       onSeen();
       toastOk(status === "accepted" ? "Accepted. They are on your roster." : "Declined");
-    } catch (e) { toastError(e); }
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "opening_full") {
+        if (window.confirm(`${e.message} Take them anyway, as one more aboard?`)) await respond(id, status, boat_id, true);
+        return;
+      }
+      toastError(e);
+    }
   };
   const markSeen = async () => {
     try { await api("/crew/skipper/signups/mark-seen", { method: "POST" }); await qc.invalidateQueries({ queryKey: ["/crew/skipper/signups"] }); onSeen(); } catch (e) { toastError(e); }
@@ -314,9 +326,9 @@ function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: number; 
                   </div>
                   {!r.boat_id && (
                     <Stack gap={4}>
-                      {boats.map((b) => (
+                      {boats.filter((b) => r.boat_ids.includes(b.id)).map((b) => (
                         <Button key={b.id} size="compact-sm" color="green" disabled={r.status === "accepted"} onClick={() => respond(r.id, "accepted", b.id)}>
-                          {boats.length > 1 ? `Accept onto ${b.name}` : "Accept"}
+                          {r.boat_ids.length > 1 ? `Accept onto ${b.name}` : "Accept"}
                         </Button>
                       ))}
                     </Stack>

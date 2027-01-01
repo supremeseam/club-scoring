@@ -27,7 +27,7 @@ export type SiteConfig = {
 };
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code = "") {
     super(message);
   }
 }
@@ -92,8 +92,10 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
     // Tell the app shell when the login has ended or a temporary password must be replaced.
     if (res.status === 401 && !path.startsWith("/auth/")) window.dispatchEvent(new Event("session-expired"));
     let detail = res.statusText;
+    let code = "";
     try {
       const j = await res.json();
+      code = typeof j.code === "string" ? j.code : "";
       detail = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail ?? j);
       if (res.status === 403 && detail === "password_change_required") {
         window.dispatchEvent(new Event("password-change-required"));
@@ -102,7 +104,7 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
     } catch {
       /* not json */
     }
-    throw new ApiError(res.status, detail);
+    throw new ApiError(res.status, detail, code);
   }
   return (res.headers.get("content-type")?.includes("json") ? res.json() : res.text()) as Promise<T>;
 }

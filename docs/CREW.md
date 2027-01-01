@@ -56,6 +56,7 @@ The skipper can mark someone in or out by hand.
 | 4 | one reminder if still unanswered |
 | 3 | still unanswered: marked *out*, a spot is **opened to everyone**, the skipper is told |
 A **No** at any time does the same straight away. A later **Yes** takes the opened spot back if nobody has filled it.
+If the skipper has closed or deleted that race's opening, no spot is opened; they are still told.
 The opened spot is an ordinary opening on the crew board, so opted-in sailors who are not already signed up for that
 race get the usual alert email. The links need no login (they are signed per sailor and race), and answering takes a
 click, so an email scanner cannot answer for anyone. A boat added inside the 3-day deadline is not asked. Nothing is
@@ -76,8 +77,25 @@ being asked). A regular who says no, or does not answer by the deadline, frees a
 roster does the same. Recruiting a new regular takes a spot away. Whatever is left is posted on the crew board as one
 automatic opening per race, for every race coming up this season, and opted-in sailors are emailed (reopening a full race
 emails them again). On a windy day, change **Takes N aboard** on that race's card on the roster: only that race changes.
+
+**What the skipper changes, stays.** An automatic opening they close or delete is not posted again for that race until
+they reopen it or post one. Their own notes are kept. If they change its number of spots, that number stays and stops
+following the roster, until they set *Takes N aboard* for that race. Openings posted by hand count within the crew size:
+with a crew of 4, a hand-posted "Bow, 1 spot" leaves 2 in the automatic one, which closes when nothing is left over.
+
 With no crew size set, openings are only the ones the skipper posts by hand; a new season recruit then fills the oldest
 opening posted before they joined, for any race or for each race it names.
+
+## Spots, full openings and deleted openings
+- **One person, one spot.** A sailor has one request per boat and race, and someone on the regular crew who was also
+  accepted for a race counts once. People are matched by email address.
+- **Full.** A sailor cannot ask for an opening that has just filled. A skipper who accepts one more than there is room
+  for is told so first, and can take them anyway.
+- **Deleting an opening** keeps the crew accepted through it on the roster. Sailors still waiting are emailed that it is
+  gone, and their request is closed. Closing an opening changes nobody.
+- **Changing its race** is refused once crew are accepted on it. Requests still waiting stay with the race they were for.
+- **Past or cancelled races** leave the skipper's list and can no longer be answered.
+- **An inactive boat** has no openings on the board and sends no alerts.
 
 ## Races and series
 Under **Which races we are sailing** a skipper ticks a whole series at once or individual races. The race committee's
@@ -85,7 +103,8 @@ series entry is the default. **Un-ticking a race cancels it for the boat**: the 
 email listing the races (with an optional note), the boat's openings for those races close, and nothing more is asked of
 the crew for them. Ticking it again emails "racing after all". Races the committee has not entered the boat in can be
 ticked too. When posting an opening, choose **Every race in <series>** to make one opening per race the boat is sailing;
-subscribers get a single email listing the races, not one per race. Un-entering an outside event does the same.
+subscribers get a single email listing the races, not one per race. Un-entering an outside event does the same, and
+nothing recruits for it until the skipper enters it again or posts an opening for it.
 
 ## Other clubs' events
 The club website publishes the channel race calendar at `/schedule.json`. The race app reads it (nightly, and from the
@@ -103,7 +122,9 @@ their own boats. Their committee access is unchanged, and they can still see eve
 
 A sailor's name, email, phone and message are visible to **the skipper of the boat they asked about and the race
 committee only**. The public board shows counts ("2 interested") and the skipper's own posting text. A sailor who
-offers to crew on *any boat* for a race is visible to skippers who have an open posting for that race. After a
+offers to crew on *any boat* for a race is visible to skippers who have an open posting for that race; the same goes for an
+outside event, or for a series the sailor has left a boat in. An offer for *any race* is visible to skippers with any
+open posting for a race still to come. After a
 skipper accepts, the sailor sees the skipper's contact details, but only the route the skipper chose (through the
 site, email or phone).
 
@@ -114,7 +135,12 @@ In the app: a skipper sees a red count in the header and on the *Requests* tab u
 
 By email (when `CREW_MAIL_FROM` is set): the skipper is told when someone asks to crew on their boat and when an accepted
 sailor withdraws; the sailor is told when a skipper accepts or declines. The request email names no sailor: the details
-are behind the skipper's sign-in. Offers for *any boat* are not emailed.
+are behind the skipper's sign-in.
+
+An offer for *any boat* is emailed to the skippers who have a place left in an opening that fits it. When no skipper can
+be emailed (no opening fits, or the boat has no login and no contact email), the sailor is told so on the page, and the
+address in `CREW_COMMITTEE_EMAIL` is told if it is set. The hourly job then emails the sailor **once**, when an opening
+that fits has a place, and tells that boat's skipper someone is waiting. None of these emails name the sailor.
 
 ### Crew alerts by email
 Sailors can ask, on the crew board, to be emailed when a boat posts that it needs crew for a **specific race**
@@ -130,7 +156,7 @@ Sailors can ask, on the crew board, to be emailed when a boat posts that it need
 
 Switch it on by setting `CREW_MAIL_FROM` (see `.env.example`). It sends through Amazon SES with the server's own AWS
 role, so the role needs `ses:SendEmail` on the sender identity, and SES must be out of the sandbox before strangers
-can receive mail. With `CREW_MAIL_FROM` empty the sign-up form is hidden and nothing is sent. `PUBLIC_URL` must be the
+can receive mail. With `CREW_MAIL_FROM` empty the sign-up form is hidden and nothing is sent. `CREW_COMMITTEE_EMAIL` is optional. `PUBLIC_URL` must be the
 address people use (including a `/results` prefix if the app lives under one) because the email links use it.
 
 ## Abuse protection
@@ -140,6 +166,7 @@ address people use (including a `/results` prefix if the app lives under one) be
   requests 3, registrations 3). Someone signed in gets 6 sign-ups an hour on their own account, with at most 30 an
   hour from one address across all accounts. Only a salted hash of the address is stored, and it is deleted after two days.
 - One sailor can't sign up for the same target twice, and a boat holds at most 40 waiting requests.
+- The same opening posted twice within 30 seconds (a double tap or a retry) is saved once.
 - Field lengths are capped, emails validated, and passwords follow the same policy as every other account.
 - Spam that gets through: delete it under *Crew board, Sign-ups*.
 - Not covered: a determined person using many addresses. If the board is attacked, put a CAPTCHA or CDN rate limit

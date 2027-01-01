@@ -1,14 +1,14 @@
 import { Alert, Anchor, Badge, Button, Card, Checkbox, Group, List, Modal, MultiSelect, Select, SegmentedControl, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
 import SeasonRaces from "../crew/SeasonRaces";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, useGet } from "../../api/client";
 import { BOARD_NOTICE, SAILOR_ACK } from "../../lib/crewTerms";
 import { useAuth } from "../../auth";
 import { useSite } from "../../components/Brand";
 import { Query, toastError, toastOk } from "../../components/bits";
-import { STATUS_COLOR, type Board, type Options, type Posting, type SignupStatus } from "../../lib/crew";
+import { STATUS_COLOR, type Board, type Options, type Posting, type SignupSent, type SignupStatus } from "../../lib/crew";
 
 type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_id?: number; series_id?: number; label: string };
 
@@ -57,7 +57,17 @@ function AlertSignup() {
   );
 }
 
-function SignupModal({ target, onClose }: { target: Target; onClose: () => void }) {
+/** What happens next, in words that are true for this request. */
+export function sentMessage(sent: SignupSent, email: string, alertsOn: boolean): string {
+  if (!alertsOn) return "The skipper or race committee will see it when they sign in.";
+  if (sent.will_email) {
+    return `No skipper has an opening for this yet, or we have no way to email them. ${sent.committee_told ? "We have told the race committee. " : ""}`
+      + `Your offer is saved, and we'll email ${email} if an opening becomes available.`;
+  }
+  return `We've told the skipper. We'll email ${email} when a skipper answers.`;
+}
+
+export function SignupModal({ target, onClose }: { target: Target; onClose: () => void }) {
   const { user } = useAuth();
   const opts = useGet<Options>("/crew/options");
   const qc = useQueryClient();
@@ -69,37 +79,44 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
   const [f, setF] = useState({ name: myName, email: user?.email ?? "", phone: "", experience: "", message: "", website: "" });
   const [busy, setBusy] = useState(false);
   const [ack, setAck] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState("");
+  const [sent, setSent] = useState<SignupSent | null>(null);
+  const [error, setError] = useState<{ text: string } | null>(null);      // an object, so the same error twice is noticed twice
+  // The form is longer than a phone screen: bring the error, which sits by the button, into view and read it out.
+  const errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!error) return;
+    errorBox.current?.focus({ preventScroll: true });
+    errorBox.current?.scrollIntoView({ block: "center" });
+  }, [error]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.currentTarget.value });
   const locked = !!target.posting_id;
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setError("");
+    setError(null);
     try {
       await api("/auth/csrf");
-      await api("/crew/signups", {
+      const result = await api<SignupSent>("/crew/signups", {
         method: "POST",
         body: { ...f, posting_id: target.posting_id ?? null, boat_id: boat ? Number(boat) : null,
           series_id: target.series_id ?? null, acknowledged: ack,
           race_id: race?.startsWith("race-") ? Number(race.slice(5)) : null, event_id: race?.startsWith("event-") ? Number(race.slice(6)) : null },
       });
-      setDone(true);
+      setSent(result);
       await qc.invalidateQueries({ queryKey: ["/crew/board"] });
       await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });
     } catch (ex) {
-      setError(ex instanceof Error ? ex.message : "Could not send");
+      setError({ text: ex instanceof Error ? ex.message : "Could not send" });
     } finally {
       setBusy(false);
     }
   };
   return (
     <Modal opened onClose={onClose} title={`Crew sign-up: ${target.label}`} size="lg">
-      {done ? (
+      {sent ? (
         <Stack>
           <Alert color="green" title="Request sent">
-            {opts.data?.alerts_enabled ? `We'll email ${f.email} when a skipper answers. ` : "The skipper or race committee will see it when they sign in. "}
+            {sentMessage(sent, f.email, !!opts.data?.alerts_enabled)}{" "}
             {user ? "You can follow it under My sign-ups." : "To follow or withdraw it, sign in with that same email address and open My sign-ups."}
           </Alert>
           <Button onClick={onClose}>Done</Button>
@@ -107,7 +124,6 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
       ) : (
         <form onSubmit={submit}>
           <Stack>
-            {error && <Alert color="red">{error}</Alert>}
             {seriesLocked && <Text size="sm">You'll be regular crew on {target.label} for the whole series. You can say no to individual races later.</Text>}
             {!locked && !seriesLocked && (
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -129,8 +145,9 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
             <div style={{ position: "absolute", left: "-9999px" }} aria-hidden="true">
               <label>Website<input tabIndex={-1} autoComplete="off" value={f.website} onChange={set("website")} /></label>
             </div>
-            <Text size="xs" c="dimmed">Your name, email and phone are shown only to that boat's skipper and the race committee, never on the public page.</Text>
+            <Text size="xs" c="dimmed">Your name, email and phone are shown only to {boat ? "that boat's skipper" : "skippers with an opening for what you offer"} and the race committee, never on the public page.</Text>
             <Checkbox required checked={ack} onChange={(e) => setAck(e.currentTarget.checked)} label={SAILOR_ACK} />
+            {error && <Alert ref={errorBox} tabIndex={-1} color="red" title="Not sent">{error.text}</Alert>}
             <Button type="submit" loading={busy}>Send request</Button>
           </Stack>
         </form>

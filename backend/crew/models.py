@@ -72,6 +72,7 @@ class BoatEvent(models.Model):
     """The boat's skipper says it is entering this outside event."""
     boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="entered_events")
     event = models.ForeignKey(OutsideEvent, on_delete=models.CASCADE, related_name="boats")
+    entered = models.BooleanField(default=True)            # False: the skipper pulled out, so nothing recruits for it
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["boat", "event"], name="one_entry_per_boat_event")]
@@ -90,6 +91,11 @@ class CrewPosting(models.Model):
     experience = models.CharField(max_length=120, blank=True)
     notes = models.CharField(max_length=500, blank=True)
     is_open = models.BooleanField(default=True)
+    # what the skipper decided, which the hourly job must leave alone
+    closed_by_skipper = models.BooleanField(default=False)
+    own_spots = models.BooleanField(default=False, help_text="The skipper set the number on an automatic opening")
+    own_notes = models.BooleanField(default=False, help_text="The skipper wrote the notes on an automatic opening")
+    removed = models.BooleanField(default=False, help_text="Deleted by the skipper: kept so its sign-ups are not lost")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -109,7 +115,7 @@ class CrewSignup(models.Model):
         DECLINED = "declined"
         WITHDRAWN = "withdrawn"
 
-    posting = models.ForeignKey(CrewPosting, null=True, blank=True, on_delete=models.CASCADE, related_name="signups")
+    posting = models.ForeignKey(CrewPosting, null=True, blank=True, on_delete=models.SET_NULL, related_name="signups")
     boat = models.ForeignKey("boats.Boat", null=True, blank=True, on_delete=models.CASCADE, related_name="crew_signups")
     race = models.ForeignKey("racing.Race", null=True, blank=True, on_delete=models.CASCADE, related_name="crew_signups")
     event = models.ForeignKey("crew.OutsideEvent", null=True, blank=True, on_delete=models.CASCADE,
@@ -126,6 +132,7 @@ class CrewSignup(models.Model):
     message = models.CharField(max_length=500, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     seen_by_skipper = models.BooleanField(default=False)
+    wants_opening = models.BooleanField(default=False)              # no skipper could be told: email them about an opening, once
     accepted_at = models.DateTimeField(null=True, blank=True)       # when the skipper said yes
     acknowledged_at = models.DateTimeField(null=True, blank=True)   # when the sailor agreed to the crew-board terms
     token_hash = models.CharField(max_length=64, blank=True)        # lets a no-account sailor check/withdraw

@@ -1545,8 +1545,8 @@ export interface paths {
         put?: never;
         /**
          * My Leave Boat
-         * @description A regular crew member steps off the boat. Their request goes back to "available for any boat", so other
-         *     skippers can pick them up, and the skipper is told.
+         * @description A regular crew member steps off the boat. Their request goes back to "available for any boat" (in the same
+         *     series, if they joined for one), so other skippers can pick them up, and the skipper is told.
          */
         post: operations["crew_api_my_leave_boat"];
         delete?: never;
@@ -3448,6 +3448,11 @@ export interface components {
             status: string;
             /** Boat Id */
             boat_id?: number | null;
+            /**
+             * Over
+             * @default false
+             */
+            over: boolean;
         };
         /** RaceStatusIn */
         RaceStatusIn: {

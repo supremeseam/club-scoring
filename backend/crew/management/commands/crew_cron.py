@@ -17,4 +17,5 @@ class Command(BaseCommand):
         if stale:
             self.stdout.write(f"events: {events_sync.import_schedule()}")
         self.stdout.write(f"reminders: {season.run_reminders()}")
+        self.stdout.write(f"waiting sailors told: {season.tell_waiting_sailors()}")
         self.stdout.write(f"digests: {alerts.send_digests()}")

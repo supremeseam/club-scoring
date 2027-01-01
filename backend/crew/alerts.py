@@ -21,7 +21,6 @@ from datetime import date, datetime, timedelta
 
 from django.conf import settings
 from django.db import IntegrityError
-from django.db.models import Q
 
 from .models import CrewAlert, CrewAlertSent, CrewPosting, CrewSignup
 
@@ -118,7 +117,7 @@ def _body(alert: CrewAlert, p: CrewPosting) -> str:
 def recipients_for(p: CrewPosting):
     """Sailors who follow this posting's boat (confirmed, active), not already signed up for its race and not yet
     emailed about it. Everyone else hears about it in their digest."""
-    if (p.race_id is None and p.event_id is None) or not p.is_open:
+    if (p.race_id is None and p.event_id is None) or not p.is_open or not p.boat.active:
         return []
     target = {"race_id": p.race_id} if p.race_id else {"event_id": p.event_id}
     taken = {e.lower() for e in CrewSignup.objects.filter(**target)
@@ -200,13 +199,9 @@ def _digest_due(alert: CrewAlert, now: datetime) -> bool:
 
 def _open_postings(today: date) -> list[tuple[CrewPosting, int]]:
     """Every opening a sailor could still take: open, upcoming, with at least one spot left."""
-    from .api import _filled
-    posts = list(CrewPosting.objects.filter(is_open=True)
-                 .filter(Q(race__isnull=True) | Q(race__status="scheduled", race__date__gte=today))
-                 .filter(Q(event__isnull=True) | Q(event__active=True, event__date__gte=today))
-                 .exclude(race__series__status="draft")
-                 .select_related("boat", "race", "race__series", "event"))
-    filled = _filled(posts)
+    from . import spots
+    posts = list(spots.live_openings(today))
+    filled = spots.filled(posts)
     return [(p, p.spots - filled[p.id]) for p in posts if p.spots - filled[p.id] > 0]
 
 

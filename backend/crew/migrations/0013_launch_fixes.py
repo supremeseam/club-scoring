@@ -7,6 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
+        ('boats', '0009_fleet_start_order'),
         ('crew', '0012_alert_weekly_default'),
     ]
 
@@ -40,6 +41,11 @@ class Migration(migrations.Migration):
             model_name='crewsignup',
             name='wants_opening',
             field=models.BooleanField(default=False),
+        ),
+        migrations.AddField(
+            model_name='crewsignup',
+            name='left_boat',
+            field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='boats.boat'),
         ),
         migrations.AlterField(
             model_name='crewsignup',

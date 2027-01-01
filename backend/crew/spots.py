@@ -111,8 +111,13 @@ def filled(postings) -> dict[int, int]:
         for p in group:
             out[p.id] = sum(1 for s in single if s.posting_id == p.id)
         order = sorted(group, key=lambda p: (not p.is_open, not p.auto, p.created_at, p.id))
-        for _ in (s for s in single if s.posting_id not in ids):
-            out[next((p for p in order if p.is_open and out[p.id] < p.spots), order[0]).id] += 1
+        if boat_id in sizes:                                # the automatic opening has room for them, even while closed
+            loose = [s for s in single if s.posting_id not in ids]
+            order.sort(key=lambda p: not (follows_roster(p) and p.spots))
+        else:                                               # someone from a deleted opening took that place, not another
+            loose = [s for s in single if s.posting_id is None]
+        for _ in loose:
+            out[next((p for p in order if (p.is_open or follows_roster(p)) and out[p.id] < p.spots), order[0]).id] += 1
         takers = sorted((p for p in group if p.is_open), key=lambda p: (p.created_at, p.id))
         limit = len(regular)
         if boat_id in sizes:
@@ -164,8 +169,8 @@ def matches(su: CrewSignup, p: CrewPosting) -> bool:
 
 
 def openings_for(su: CrewSignup) -> list[CrewPosting]:
-    """Openings with a place left that this sailor offered for, soonest first."""
-    found = [p for p in live_openings() if matches(su, p)]
+    """Openings with a place left that this sailor offered for, soonest first. Not on a boat they chose to leave."""
+    found = [p for p in live_openings() if matches(su, p) and p.boat_id != su.left_boat_id]
     count = filled(found)
     found = [p for p in found if count[p.id] < p.spots]
     return sorted(found, key=lambda p: (p.race.date if p.race_id else p.event.date if p.event_id else date.max, p.id))

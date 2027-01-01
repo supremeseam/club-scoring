@@ -278,7 +278,13 @@ def sync_openings(boat: Boat) -> int:
             if free > 0:
                 new_posts.append(CrewPosting.objects.create(boat=boat, role="Crew", spots=free, auto=True, is_open=True,
                                                             notes=note, **t.filters))
-        elif not post.removed and not post.own_spots:
+        elif post.own_spots and not post.removed:                   # their number, but open again once the boat is back
+            if post.spots and not post.is_open and not post.closed_by_skipper:
+                post.is_open = True
+                post.save(update_fields=["is_open"])
+                post.alerts_sent.all().delete()
+                new_posts.append(post)
+        elif not post.removed:
             is_open = free > 0 and not post.closed_by_skipper
             reopened = is_open and not post.is_open
             post.spots, post.is_open = free, is_open

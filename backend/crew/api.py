@@ -336,14 +336,14 @@ def _tell_skipper_requested(su: CrewSignup) -> bool:
         f"Sign in to see who it is and answer: {settings.PUBLIC_URL}/skipper\n")
 
 
-def _tell_skippers_of_offer(su: CrewSignup, besides: Boat | None = None) -> bool:
+def _tell_skippers_of_offer(su: CrewSignup) -> bool:
     """A sailor will crew on any boat: tell each skipper with a place left in an opening that fits. They are the ones
     who can see the offer. False when no skipper was reached."""
     what = _target_label(su) or "any race"
     sent: dict[str, bool] = {}
     for boat in {p.boat_id: p.boat for p in spots.openings_for(su)}.values():
         to = season.skipper_email(boat).strip().lower()
-        if boat == besides or not to or to in sent or to == spots.person(su) or not boat.managers.exists():
+        if not to or to in sent or to == spots.person(su) or not boat.managers.exists():
             continue
         sent[to] = alerts.send_mail(to, f"{boat.name}: a sailor is offering to crew",
                                     f"A sailor has offered to crew on any boat for {what}, and {boat.name} has an opening.\n\n"
@@ -676,13 +676,14 @@ def my_leave_boat(request, pk: int):
     boat = su.boat
     CrewRaceStatus.objects.filter(signup=su).delete()
     su.boat, su.posting, su.status, su.accepted_at, su.seen_by_skipper = None, None, "pending", None, False
-    su.save(update_fields=["boat", "posting", "status", "accepted_at", "seen_by_skipper"])
+    su.left_boat = boat
+    su.save(update_fields=["boat", "posting", "status", "accepted_at", "seen_by_skipper", "left_boat"])
     season.sync_openings(boat)
     to = season.skipper_email(boat)
     if to:
         alerts.send_mail(to, f"{boat.name}: {su.name} has left the crew",
                          f"{su.name} has left {boat.name}'s crew and is available for other boats.\n\nSee the roster: {settings.PUBLIC_URL}/skipper\n")
-    if not _tell_skippers_of_offer(su, besides=boat):
+    if not _tell_skippers_of_offer(su):
         _nobody_told(su)
     log_event("crew_left_boat", request, boat=boat.id)
     return {"ok": True}

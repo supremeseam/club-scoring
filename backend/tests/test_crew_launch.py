@@ -401,3 +401,39 @@ def test_an_inactive_boat_leaves_the_board(world, mail):
     season.run_reminders()
     assert board_spots() == {} and mail == [] and alerts.notify_posting(p["id"]) == 0
     assert signup(client(), posting_id=p["id"]).status_code == 404
+
+
+# ---- found in review -------------------------------------------------------------------------------------------------
+def test_deleting_a_filled_opening_leaves_the_others_open(world, mail):
+    sam, m, rid = sign_in("sam"), world["mine"], world["race"].id
+    bow = post(sam, m, race_id=rid, role="Bow")
+    post(sam, m, race_id=rid, role="Trim")
+    respond(sam, signup(client(), posting_id=bow["id"]).json()["id"])
+    call(sam, "delete", f"/api/crew/skipper/postings/{bow['id']}")
+    assert board_spots() == {"Trim": 1}
+    call(sam, "put", f"/api/crew/skipper/boats/{m.id}/info", {"crew_size": 4})      # 3 places: bow, trimmer, one more
+    assert board_spots() == {"Trim": 1, "Crew": 1}
+    edit(sam, CrewPosting.objects.get(auto=True), is_open=False)
+    assert board_spots() == {"Trim": 1}
+
+
+def test_a_sailor_who_leaves_hears_about_other_boats_not_the_one_they_left(world, mail):
+    enter(world, size=3)
+    su = CrewSignup.objects.create(boat=world["mine"], user=make_user("casey", "crew"), name="Casey", email="casey@example.org", status="accepted")
+    assert call(sign_in("casey"), "post", f"/api/crew/my/signups/{su.id}/leave").status_code == 200
+    mail.clear()
+    call_command("crew_cron")
+    assert board_spots() == {"Crew": 2} and mail == []
+    post(sign_in("olly"), world["other"], race_id=world["race"].id)
+    call_command("crew_cron")
+    assert len(to(mail, "casey@example.org")) == 1 and "Brisa" in to(mail, "casey@example.org")[0][1]
+
+
+def test_an_opening_with_its_own_number_comes_back_when_the_boat_does(world, mail):
+    enter(world, size=4)
+    season.run_reminders()
+    sam, url = sign_in("sam"), f"/api/crew/skipper/boats/{world['mine'].id}/races"
+    edit(sam, CrewPosting.objects.get(), spots=1)
+    for racing, shown in ((False, {}), (True, {"Crew": 1})):
+        assert call(sam, "post", url, {"race_ids": [world["race"].id], "racing": racing}).status_code == 200
+        assert board_spots() == shown

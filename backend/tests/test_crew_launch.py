@@ -7,7 +7,7 @@ from django.core.management import call_command
 
 from boats.models import Boat, Fleet
 from crew import alerts, season
-from crew.models import BoatCrewInfo, BoatEvent, CrewAlert, CrewAlertBoat, CrewPosting, CrewSignup, OutsideEvent
+from crew.models import BoatCrewInfo, CrewAlert, CrewAlertBoat, CrewPosting, CrewSignup, OutsideEvent
 from racing.models import Race, Series
 
 from .test_crew import call, client, make_user, sign_in, signup, world  # noqa: F401
@@ -41,6 +41,12 @@ def edit(c, p, **changes):
     return call(c, "put", f"/api/crew/skipper/postings/{p.id}", {**body, **changes})
 
 
+def delete(c, pk):
+    """As the page does: with the "rev" it is showing."""
+    shown = [p for b in call(c, "get", "/api/crew/skipper/overview").json()["boats"] for p in b["postings"]]
+    return call(c, "delete", f"/api/crew/skipper/postings/{pk}?rev={next(p['rev'] for p in shown if p['id'] == pk)}")
+
+
 def respond(c, pk, status="accepted", **more):
     return call(c, "post", f"/api/crew/skipper/signups/{pk}/respond", {"status": status, **more})
 
@@ -64,7 +70,7 @@ def test_an_automatic_opening_the_skipper_stopped_stays_stopped(world, mail, how
     if how == "close":
         assert edit(sam, p, is_open=False).status_code == 200
     else:
-        assert call(sam, "delete", f"/api/crew/skipper/postings/{p.id}").status_code == 200
+        assert delete(sam, p.id).status_code == 200
     regular = CrewSignup.objects.create(boat=world["mine"], name="Ann", email="ann@example.org", status="accepted")
     season.run_reminders()
     season.answer(regular, season.Target("race", world["race"]), "out", "crew")
@@ -119,7 +125,7 @@ def test_an_opening_posted_by_hand_counts_within_the_crew_size(world, mail):
     pk = signup(client(), posting_id=bow["id"]).json()["id"]
     respond(sam, pk)
     assert board_spots() == {"Crew": 2}
-    call(sam, "delete", f"/api/crew/skipper/postings/{bow['id']}")
+    assert delete(sam, bow['id']).status_code == 200
     assert board_spots() == {"Crew": 2}                                            # the bow is still aboard
     post(sam, world["mine"], race_id=race.id, role="Trim", spots=3)
     assert board_spots() == {"Trim": 2}                                            # 3 places, and the bow has one
@@ -135,7 +141,7 @@ def test_deleting_an_opening_keeps_accepted_crew_and_tells_those_waiting(world, 
     wait = signup(client(), posting_id=p["id"], email="wait@example.org").json()["id"]
     respond(sam, yes)
     mail.clear()
-    url = f"/api/crew/skipper/postings/{p['id']}" if who == "sam" else f"/api/manage/crew/postings/{p['id']}"
+    url = (f"/api/crew/skipper/postings/{p['id']}" if who == "sam" else f"/api/manage/crew/postings/{p['id']}") + f"?rev={p['rev']}"
     assert call(sign_in(who), "delete", url).status_code == 200
     kept = CrewSignup.objects.get(pk=yes)
     assert (kept.status, kept.race, kept.posting.role) == ("accepted", world["race"], "Bow")
@@ -346,7 +352,7 @@ def test_pulling_out_of_an_event_stops_recruiting_for_it(world, mail):
     assert board_spots() == {"Crew": 3}
     call(sam, "post", url, {"entered": False})
     post(sam, m, event_id=ev.id, role="Bow")                                       # recruiting by hand means going after all
-    assert BoatEvent.objects.filter(entered=True).count() == 0 and "Bow" in board_spots()
+    assert "Bow" in board_spots() and call(sam, "get", f"/api/crew/skipper/boats/{m.id}/events").json()[0]["entered"] is True
 
 
 @pytest.mark.parametrize("change", [{"date": date.today() - timedelta(days=1)}, {"status": "cancelled"}])
@@ -410,7 +416,7 @@ def test_deleting_a_filled_opening_leaves_the_others_open(world, mail):
     bow = post(sam, m, race_id=rid, role="Bow")
     post(sam, m, race_id=rid, role="Trim")
     respond(sam, signup(client(), posting_id=bow["id"]).json()["id"])
-    call(sam, "delete", f"/api/crew/skipper/postings/{bow['id']}")
+    assert delete(sam, bow['id']).status_code == 200
     assert board_spots() == {"Trim": 1}
     call(sam, "put", f"/api/crew/skipper/boats/{m.id}/info", {"crew_size": 4})      # 3 places: bow, trimmer, one more
     assert board_spots() == {"Trim": 1, "Crew": 1}

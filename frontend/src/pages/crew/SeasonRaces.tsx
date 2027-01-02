@@ -6,7 +6,7 @@ import { Query, toastError, toastOk } from "../../components/bits";
 type Row = { key: string; label: string; date: string; status: string };
 
 /** A season crew member's coming races, each with In / Can't make it. A "can't" opens the spot to others. */
-export default function SeasonRaces({ signupId, boat }: { signupId: number; boat: string }) {
+export default function SeasonRaces({ signupId, rev, boat }: { signupId: number; rev?: string; boat: string }) {
   const path = `/crew/my/signups/${signupId}/races`;
   const q = useGet<Row[]>(path);
   const qc = useQueryClient();
@@ -19,13 +19,13 @@ export default function SeasonRaces({ signupId, boat }: { signupId: number; boat
     } catch (e) { toastError(e); }
   };
   const leave = async () => {
-    if (!window.confirm(`Leave ${boat}'s crew? You will be listed as available for other boats.`)) return;
+    if (!window.confirm(`Leave ${boat}'s crew? This ends your place for the season and for any series. A race you were accepted for by itself stays: withdraw from that separately. You will be listed as available for other boats.`)) return;
     try {
-      await api(`/crew/my/signups/${signupId}/leave`, { method: "POST" });
+      await api(`/crew/my/signups/${signupId}/leave?rev=${rev ?? ""}`, { method: "POST" });
       toastOk("You left the crew. You're listed as available for other boats.");
-      await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });
-      await qc.invalidateQueries({ queryKey: ["/crew/board"] });
     } catch (e) { toastError(e); }
+    await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });            // after a refusal too: the page was out of date
+    await qc.invalidateQueries({ queryKey: ["/crew/board"] });
   };
   return (
     <Query q={q}>

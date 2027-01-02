@@ -106,7 +106,21 @@ body {
   --mantine-color-green-filled: color-mix(in srgb, var(--mantine-color-green-9) 85%, black);
   --mantine-color-green-filled-hover: color-mix(in srgb, var(--mantine-color-green-9) 70%, black);
 }
-:root[data-mantine-color-scheme="light"] :is(.crew-page, .site-header) { --mantine-color-red-filled: var(--mantine-color-red-9); }
+:root[data-mantine-color-scheme="light"] :is(.crew-page, .site-header) {
+  --mantine-color-red-filled: var(--mantine-color-red-9);
+  --mantine-color-anchor: var(--mantine-primary-color-9);        /* a club's own colour may be paler than navy */
+}
+/* a phone set to dark: lighter words on the dark page, darker colours behind white ones */
+:root[data-mantine-color-scheme="dark"] :is(.crew-page, .site-header) {
+  --mantine-color-dimmed: var(--mantine-color-dark-1);
+  --mantine-color-placeholder: var(--mantine-color-dark-1);
+  --mantine-color-anchor: var(--mantine-primary-color-2);
+  --mantine-color-red-filled: var(--mantine-color-red-9);
+  --mantine-color-gray-filled: var(--mantine-color-gray-7);
+  --mantine-color-green-filled: color-mix(in srgb, var(--mantine-color-green-9) 85%, black);
+  --mantine-color-green-filled-hover: color-mix(in srgb, var(--mantine-color-green-9) 70%, black);
+  --mantine-color-yellow-filled: color-mix(in srgb, var(--mantine-color-yellow-9) 60%, black);
+}
 
 /* ---- hero ---- */
 .hero {

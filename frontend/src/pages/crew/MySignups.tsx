@@ -11,12 +11,12 @@ export default function MySignups() {
   const q = useGet<SignupStatus[]>("/crew/my/signups");
   const claims = useGet<MyBoatClaim[]>("/crew/my/boat-claims");
   const qc = useQueryClient();
-  const withdraw = async (id: number) => {
+  const withdraw = async ({ id, rev }: SignupStatus) => {
     if (!window.confirm("Withdraw this sign-up? If you were accepted, your place opens to others.")) return;
     try {
-      await api(`/crew/my/signups/${id}/withdraw`, { method: "POST" });
-      await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });
+      await api(`/crew/my/signups/${id}/withdraw?rev=${rev ?? ""}`, { method: "POST" });
     } catch (e) { toastError(e); }
+    await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });          // after a refusal too: the page was out of date
   };
   return (
     <Stack className="crew-page">
@@ -45,9 +45,9 @@ export default function MySignups() {
                     {s.skipper_contact && (
                       <Text size="sm">Skipper: {[s.skipper_contact.name, s.skipper_contact.email, s.skipper_contact.phone, s.skipper_contact.note].filter(Boolean).join(" - ")}</Text>
                     )}
-                    {s.status === "accepted" && s.boat && !s.race_id && !s.event_id && <SeasonRaces signupId={s.id} boat={s.boat} />}
+                    {s.status === "accepted" && s.boat && !s.race_id && !s.event_id && <SeasonRaces signupId={s.id} rev={s.rev} boat={s.boat} />}
                   </div>
-                  {s.status !== "withdrawn" && <Button size="compact-sm" style={{ flex: "none" }} color="red" variant="light" onClick={() => withdraw(s.id)}>Withdraw</Button>}
+                  {s.status !== "withdrawn" && <Button size="compact-sm" style={{ flex: "none" }} color="red" variant="light" onClick={() => withdraw(s)}>Withdraw</Button>}
                 </Group>
               </Card>
             ))}

@@ -85,7 +85,12 @@ function Asked({ boat, race, role }: { boat: string; race: string; role: string 
   );
 }
 
-export function SignupModal({ target, onClose }: { target: Target; onClose: () => void }) {
+type Typed = { name: string; email: string; phone: string; experience: string; message: string; website: string };
+
+/** `kept` holds what was typed while the page is open, so closing the form to look at the board again loses nothing. */
+export function SignupModal({ target: first, onClose, kept }: { target: Target; onClose: () => void; kept?: React.MutableRefObject<Typed | null> }) {
+  const [target, setTarget] = useState(first);               // moves on when the opening changed while the form was open
+  const [changed, setChanged] = useState(false);
   const { user } = useAuth();
   const opts = useGet<Options>("/crew/options");
   const qc = useQueryClient();
@@ -94,7 +99,8 @@ export function SignupModal({ target, onClose }: { target: Target; onClose: () =
   const [race, setRace] = useState<string | null>(target.race_id ? `race-${target.race_id}` : target.event_id ? `event-${target.event_id}` : null);
   // Signed in: start with the name and email on the account (still editable).
   const myName = user && user.display_name !== user.email && user.display_name !== user.username ? user.display_name : "";
-  const [f, setF] = useState({ name: myName, email: user?.email ?? "", phone: "", experience: "", message: "", website: "" });
+  const [f, setF] = useState<Typed>(kept?.current ?? { name: myName, email: user?.email ?? "", phone: "", experience: "", message: "", website: "" });
+  useEffect(() => { if (kept) kept.current = f; }, [kept, f]);
   const [busy, setBusy] = useState(false);
   const [ack, setAck] = useState(false);
   const [sent, setSent] = useState<SignupSent | null>(null);
@@ -108,6 +114,17 @@ export function SignupModal({ target, onClose }: { target: Target; onClose: () =
   }, [error]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.currentTarget.value });
   const locked = !!target.posting_id;
+  /** The opening is not what this form was showing. Show it as it is now and let the sailor decide; nothing is sent again by
+   *  itself. If it has gone, the same form offers the boat and race to choose from. */
+  const catchUp = async () => {
+    await qc.invalidateQueries({ queryKey: ["/crew/board"] });
+    const on = qc.getQueryData<Board>(["/crew/board"])?.boats.find((b) => b.postings.some((p) => p.id === target.posting_id));
+    const now = on?.postings.find((p) => p.id === target.posting_id);
+    setChanged(!!now);
+    setTarget(now ? { ...target, posting: now, race_id: now.race_id ?? undefined, event_id: now.event_id ?? undefined } : { label: target.label });
+    setRace(now?.race_id ? `race-${now.race_id}` : now?.event_id ? `event-${now.event_id}` : null);
+    return now ? " Look at what it is now, above. If that suits you, send your request again." : " Your details are still here: choose a boat and race above, or close this to see the board.";
+  };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -121,12 +138,12 @@ export function SignupModal({ target, onClose }: { target: Target; onClose: () =
           race_id: race?.startsWith("race-") ? Number(race.slice(5)) : null, event_id: race?.startsWith("event-") ? Number(race.slice(6)) : null },
       });
       setSent(result);
+      if (kept) kept.current = null;
       await qc.invalidateQueries({ queryKey: ["/crew/board"] });
       await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });
     } catch (ex) {
-      setError({ text: ex instanceof Error ? ex.message : "Could not send" });
-      // the board behind this form is out of date as well; the form stays, with what was typed
-      if (ex instanceof ApiError && ex.code === "opening_changed") void qc.invalidateQueries({ queryKey: ["/crew/board"] });
+      const gone = locked && ex instanceof ApiError && (ex.status === 404 || ex.code === "opening_changed" || ex.code === "opening_full");
+      setError({ text: (ex instanceof Error ? ex.message : "Could not send") + (gone ? await catchUp() : "") });
     } finally {
       setBusy(false);
     }
@@ -148,7 +165,7 @@ export function SignupModal({ target, onClose }: { target: Target; onClose: () =
           <Stack>
             {target.posting && (
               <Card withBorder padding="sm">
-                <Text fw={700}>You are asking for</Text>
+                <Text fw={700}>{changed ? "This opening has changed. It is now" : "You are asking for"}</Text>
                 <Asked boat={target.label} race={target.posting.race} role={target.posting.role || "Crew"} />
               </Card>
             )}
@@ -176,7 +193,7 @@ export function SignupModal({ target, onClose }: { target: Target; onClose: () =
             <Text size="xs" c="dimmed">Your name, email and phone are shown only to {boat ? "that boat's skipper" : "skippers with an opening for what you offer"} and the race committee, never on the public page.</Text>
             <Checkbox required checked={ack} onChange={(e) => setAck(e.currentTarget.checked)} label={SAILOR_ACK} />
             {error && <Alert ref={errorBox} tabIndex={-1} color="red" title="Not sent">{error.text}</Alert>}
-            <Button type="submit" loading={busy}>Send request</Button>
+            <Button type="submit" loading={busy}>{changed ? "Ask for this opening instead" : "Send request"}</Button>
           </Stack>
         </form>
       )}
@@ -188,14 +205,14 @@ export function SignupModal({ target, onClose }: { target: Target; onClose: () =
 function MyRequests() {
   const q = useGet<SignupStatus[]>("/crew/my/signups");
   const qc = useQueryClient();
-  const withdraw = async (id: number) => {
+  const withdraw = async ({ id, rev }: SignupStatus) => {
     if (!window.confirm("Withdraw this sign-up? If you were accepted, your place opens to others.")) return;
     try {
-      await api(`/crew/my/signups/${id}/withdraw`, { method: "POST" });
+      await api(`/crew/my/signups/${id}/withdraw?rev=${rev ?? ""}`, { method: "POST" });
       toastOk("Request withdrawn");
-      await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });
-      await qc.invalidateQueries({ queryKey: ["/crew/board"] });
     } catch (e) { toastError(e); }
+    await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });            // after a refusal too: the page was out of date
+    await qc.invalidateQueries({ queryKey: ["/crew/board"] });
   };
   const rows = (q.data ?? []).filter((s) => s.status !== "withdrawn");
   if (!rows.length) return null;
@@ -214,9 +231,9 @@ function MyRequests() {
               {s.skipper_contact && (
                 <Text size="sm">Skipper: {[s.skipper_contact.name, s.skipper_contact.email, s.skipper_contact.phone, s.skipper_contact.note].filter(Boolean).join(" - ")}</Text>
               )}
-              {s.status === "accepted" && s.boat && !s.race_id && !s.event_id && <SeasonRaces signupId={s.id} boat={s.boat} />}
+              {s.status === "accepted" && s.boat && !s.race_id && !s.event_id && <SeasonRaces signupId={s.id} rev={s.rev} boat={s.boat} />}
             </div>
-            <Button size="compact-sm" style={{ flex: "none" }} variant="light" color="red" onClick={() => withdraw(s.id)}>Withdraw</Button>
+            <Button size="compact-sm" style={{ flex: "none" }} variant="light" color="red" onClick={() => withdraw(s)}>Withdraw</Button>
           </Group>
         ))}
       </Stack>
@@ -334,6 +351,7 @@ export default function CrewBoard() {
   const cognito = useSite().data?.auth_mode === "cognito";
   const [target, setTarget] = useState<Target | null>(null);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const kept = useRef<Typed | null>(null);
   return (
     <Stack className="crew-page">
       <div>
@@ -391,7 +409,7 @@ export default function CrewBoard() {
           </>
         )}
       </Query>
-      {target && <SignupModal target={target} onClose={() => setTarget(null)} />}
+      {target && <SignupModal target={target} kept={kept} onClose={() => setTarget(null)} />}
     </Stack>
   );
 }

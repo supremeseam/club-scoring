@@ -5,8 +5,8 @@ export type Posting = {
   key?: string; rev?: string;                 // what the page was showing, sent back so that an old page cannot overwrite a change
   pulled_out?: boolean;
 };
-/** Why a sign-up's race is not happening: off for everyone, or only this boat has pulled out. */
-export type CalledOff = "" | "boat" | "event";
+/** Why there is nothing to sail for a sign-up: off for everyone, only this boat has pulled out, or the series is finished. */
+export type CalledOff = "" | "boat" | "event" | "over";
 export type BoardBoat = { boat_id: number; name: string; sail_number: string; design: string; fleet: string; notes: string; postings: Posting[] };
 export type BoardRace = { race_id: number; label: string; date: string; volunteers: number };
 export type Board = { boats: BoardBoat[]; races: BoardRace[]; open_to_any: number };
@@ -14,6 +14,7 @@ export type Options = { boats: { id: number; name: string; sail_number: string }
 export type SignupStatus = {
   id: number; status: "pending" | "accepted" | "declined" | "withdrawn"; boat: string; boat_id: number | null;
   race: string; race_id: number | null; event_id?: number | null; role: string; message: string; created: string; called_off?: CalledOff;
+  rev?: string;                               // which boat and race the page was showing, sent back when withdrawing or leaving
   skipper_contact?: { name?: string; email?: string; phone?: string; note?: string };
 };
 export type SignupFull = SignupStatus & { name: string; email: string; phone: string; experience: string; seen: boolean; boat_ids: number[] };

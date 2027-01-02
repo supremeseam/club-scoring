@@ -320,13 +320,25 @@ def _moved_since(p: CrewPosting, data: SignupIn) -> bool:
 def _signup_out(su: CrewSignup, off: dict[int, str] | None = None) -> dict:
     """`off` is season.called_off for a whole list, so that a long one is not looked up row by row."""
     out = {"id": su.id, "status": su.status, "created": su.created_at,
-           "called_off": (season.called_off([su]) if off is None else off)[su.id],
+           "rev": _signup_rev(su), "called_off": (season.called_off([su]) if off is None else off)[su.id],
            "boat": su.boat.name if su.boat else "", "boat_id": su.boat_id,
            "race": _target_label(su), "race_id": su.race_id, "event_id": su.event_id,
            "role": su.posting.role if su.posting else "", "message": su.message}
     if su.status == CrewSignup.Status.ACCEPTED and su.boat:
         out["skipper_contact"] = _contact_for(su.boat)
     return out
+
+
+def _signup_rev(su: CrewSignup) -> str:
+    """Which boat and race a sign-up is for. The same sign-up can move to another boat (my_leave_boat, skipper_respond)."""
+    return _fingerprint(su.boat_id, su.race_id, su.event_id, su.series_id)
+
+
+def _signup_moved(su: CrewSignup, rev: str) -> bool:
+    return bool(rev) and rev != _signup_rev(su)
+
+
+SIGNUP_MOVED = ("signup_changed", "This sign-up changed after you opened this page, so nothing was done. Check how it is now, then try again.")
 
 
 def _adopt_signups(user) -> None:
@@ -459,8 +471,7 @@ def create_signup(request, data: SignupIn):
                 raise HttpError(404, "That opening has closed. Pick another one, or offer to crew on any boat.")
             if _moved_since(posting, data):
                 return _conflict("opening_changed", f"{posting.boat.name} has changed this opening. It is now {posting.role or 'Crew'} for "
-                                 f"{_target_label(posting) or 'any race this season'}. Your request was not sent. "
-                                 "If that suits you, close this form and pick the opening again.")
+                                 f"{_target_label(posting) or 'any race this season'}. Your request was not sent.")
             boat, race, event = posting.boat, posting.race, posting.event
             if (race and not _upcoming_races().filter(pk=race.pk).exists()) or (event and event.date < date.today()):
                 raise HttpError(409, "That race has already been sailed or is no longer scheduled")
@@ -473,14 +484,16 @@ def create_signup(request, data: SignupIn):
             if boat is None:
                 raise HttpError(422, "Choose a boat to join a series")
             series = get_object_or_404(Series.objects.exclude(status=Series.Status.DRAFT), pk=data.series_id)
-        if boat and season.called_off([CrewSignup(boat=boat, race=race, event=event, series=series)])[None]:
-            raise HttpError(409, f"{boat.name} is not sailing that. Pick another boat, or offer to crew on any boat.")
+        off = season.called_off([CrewSignup(boat=boat, race=race, event=event, series=series)])[None] if boat else ""
+        if off:
+            raise HttpError(409, f"{boat.name} is not sailing that. Pick another boat, or offer to crew on any boat." if off == "boat"
+                            else "That series has no races left to sail. Pick another one.")
         # one request per person for a boat and race, whether or not they picked an opening
         dup = CrewSignup.objects.filter(email__iexact=email, boat=boat, race=race, event=event, series=series) \
             .exclude(status__in=["withdrawn", "declined"]).exists()
         if not dup:
             if posting and spots.filled([posting])[posting.id] >= posting.spots:
-                raise HttpError(409, "That opening has just been filled. Pick another one, or offer to crew on any boat.")
+                return _conflict("opening_full", "That opening has just been filled. Pick another one, or offer to crew on any boat.")
             if boat and CrewSignup.objects.filter(boat=boat, status="pending").count() >= MAX_PENDING_PER_BOAT:
                 raise HttpError(409, "This boat has plenty of requests waiting. Try another boat or a race.")
             _limit_signups(request, user)
@@ -675,9 +688,13 @@ class RsvpAnswerIn(RsvpIn):
 
 
 def _rsvp(data: RsvpIn):
-    su = CrewSignup.objects.filter(pk=data.signup_id, status="accepted").select_related("boat").first()
+    su = CrewSignup.objects.filter(pk=data.signup_id).select_related("boat").first()
     t = season.target_from_key(data.target)
-    if su is None or t is None or not season.rsvp_ok(su.pk, data.target, data.token) or not season.covers(su, t):
+    if su is None or t is None or not season.rsvp_ok(su.pk, data.target, data.token):
+        raise HttpError(404, "This link is not valid, or the race has passed")
+    if su.status != "accepted" and su.boat:                     # asked about a request that has ended, but on the crew another way
+        su = next(iter(season.regular_places(su, t)), su)
+    if not season.covers(su, t):
         raise HttpError(404, "This link is not valid, or the race has passed")
     return su, t
 
@@ -722,23 +739,32 @@ def my_boat_claims(request):
 
 
 @crew_router.post("/my/signups/{pk}/withdraw")
-def my_withdraw(request, pk: int):
+def my_withdraw(request, pk: int, rev: str = ""):
     _adopt_signups(request.user)
-    _withdraw(get_object_or_404(CrewSignup, pk=pk, user=request.user))
+    su = get_object_or_404(CrewSignup, pk=pk, user=request.user)
+    if _signup_moved(su, rev):
+        return _conflict(*SIGNUP_MOVED)
+    _withdraw(su)
     return {"ok": True}
 
 
 @crew_router.post("/my/signups/{pk}/leave")
-def my_leave_boat(request, pk: int):
+def my_leave_boat(request, pk: int, rev: str = ""):
     """A regular crew member steps off the boat. Their request goes back to "available for any boat" (in the same
     series, if they joined for one), so other skippers can pick them up, and the skipper is told. This boat cannot take
-    that offer, or another they had open: only a new request puts them back."""
+    that offer, or another they had open: only a new request puts them back. Any other regular place they had on it ends
+    too. A race they were accepted for by itself is a promise of its own: it stays, and the skipper is reminded of it."""
     _adopt_signups(request.user)
     su = get_object_or_404(CrewSignup.objects.select_related("boat"), pk=pk, user=request.user, status="accepted",
                            race=None, event=None, boat__isnull=False)
     boat = su.boat
+    if _signup_moved(su, rev):
+        return _conflict(*SIGNUP_MOVED)
     with transaction.atomic():
         CrewRaceStatus.objects.filter(signup=su).delete()
+        here = CrewSignup.objects.filter(boat=boat, status="accepted", email__iexact=su.email.strip()).exclude(pk=su.pk)
+        here.filter(race=None, event=None).update(status=CrewSignup.Status.WITHDRAWN)
+        still = [_target_label(x) for x in here.filter(spots.still_coming()).exclude(race=None, event=None).select_related("race__series", "event")]
         su.boat, su.posting, su.status, su.accepted_at, su.seen_by_skipper = None, None, "pending", None, False
         su.save(update_fields=["boat", "posting", "status", "accepted_at", "seen_by_skipper"])
         for offer in CrewSignup.objects.filter(boat=None, status="pending", email__iexact=su.email.strip()):
@@ -749,7 +775,9 @@ def my_leave_boat(request, pk: int):
     to = season.skipper_email(boat)
     if to:
         alerts.send_mail(to, f"{boat.name}: {su.name} has left the crew",
-                         f"{su.name} has left {boat.name}'s crew and is available for other boats.\n\nSee the roster: {settings.PUBLIC_URL}/skipper\n")
+                         f"{su.name} has left {boat.name}'s crew and is available for other boats.\n\n"
+                         + (f"You had also accepted them for these by themselves, and they are still down to sail them: {', '.join(still)}.\n\n" if still else "") +
+                         f"See the roster: {settings.PUBLIC_URL}/skipper\n")
     if not _tell_skippers_of_offer(su):
         _nobody_told(su)
     log_event("crew_left_boat", request, boat=boat.id)
@@ -772,7 +800,8 @@ def my_season_races(request, pk: int):
     """The coming races of the boat a season crew member is on, with their in/out for each, or "cancelled" where the boat
     has pulled out."""
     su = _my_season_signup(request.user, pk)
-    rows = [(t, season.status_of(su, t)) for t in season.targets_for(su.boat)] + [(t, "cancelled") for t in season.pulled_out_targets(su.boat)]
+    answers = spots.answers(CrewSignup.objects.filter(boat=su.boat, status="accepted", email__iexact=su.email.strip()))
+    rows = [(t, answers[(su.pk, *t.ids)].status if (su.pk, *t.ids) in answers else "in") for t in season.targets_for(su.boat)] + [(t, "cancelled") for t in season.pulled_out_targets(su.boat)]
     return [{"key": t.key, "label": t.label, "date": t.date, "status": status}
             for t, status in sorted(rows, key=lambda x: (x[0].date, x[0].kind, x[0].obj.pk)) if season.covers(su, t)]
 
@@ -813,7 +842,7 @@ def _taking_crew(p: CrewPosting) -> bool:
 
 
 def _posting_rev(p: CrewPosting) -> str:
-    return _fingerprint(p.race_id, p.event_id, p.role, p.spots, p.experience, p.notes, _taking_crew(p),
+    return _fingerprint(p.race_id, p.event_id, _target_date(p), p.role, p.spots, p.experience, p.notes, _taking_crew(p),
                         season.pulled_out(p.boat, season.target_of(p)))
 
 
@@ -825,7 +854,7 @@ def _posting_out(p: CrewPosting, filled: int | None = None) -> dict:
 
 
 def unseen_requests(user) -> int:
-    return CrewSignup.objects.filter(spots.still_coming(), boat__managers__user=user, status="pending",
+    return CrewSignup.objects.filter(spots.live_signups(), boat__managers__user=user, status="pending",
                                      seen_by_skipper=False).count()
 
 
@@ -969,10 +998,22 @@ def skipper_edit_posting(request, pk: int, data: PostingIn):
     return _posting_out(posting)
 
 
-@skipper_router.delete("/skipper/postings/{pk}")
-def skipper_delete_posting(request, pk: int):
-    season.remove_opening(_my_posting(request.user, pk))
+def _delete_posting(find, rev: str):
+    """Delete the opening `find` returns, but only as the page showed it ("rev"): the id alone could by now be another
+    race's opening, with sailors waiting on it. Checked and deleted in one go."""
+    with transaction.atomic():
+        posting = find()
+        if rev != _posting_rev(posting):
+            return _conflict("posting_changed", "This opening changed after you opened this page, so nothing was deleted. "
+                             "Check how it is now, then try again.")
+        waiting = season.remove_opening(posting)
+    season.tell_opening_gone(waiting)
     return {"ok": True}
+
+
+@skipper_router.delete("/skipper/postings/{pk}")
+def skipper_delete_posting(request, pk: int, rev: str = ""):
+    return _delete_posting(lambda: _my_posting(request.user, pk), rev)
 
 
 def _signup_full(su: CrewSignup, off: dict[int, str]) -> dict:
@@ -985,7 +1026,7 @@ def _offers(user) -> dict[int, dict[int, Boat]]:
     """Offers to crew on any boat that this skipper can see and accept, by id, each with their boats that can take it:
     those with a current opening it fits (spots.matches), never one the sailor left. Listing and accepting both use this."""
     live = list(spots.live_openings().filter(boat__in=_my_boats(user)))
-    offers = CrewSignup.objects.filter(spots.still_coming(), boat__isnull=True).exclude(status="withdrawn") if live else []
+    offers = CrewSignup.objects.filter(spots.live_signups(), boat__isnull=True).exclude(status="withdrawn") if live else []
     fits = {su.id: {p.boat_id: p.boat for p in live if spots.matches(su, p)} for su in offers}
     return {pk: boats for pk, boats in fits.items() if boats}
 
@@ -993,7 +1034,7 @@ def _offers(user) -> dict[int, dict[int, Boat]]:
 @skipper_router.get("/skipper/signups")
 def skipper_signups(request):
     offers = _offers(request.user)
-    rows = list(CrewSignup.objects.filter(spots.still_coming()).filter(Q(boat__in=_my_boats(request.user)) | Q(pk__in=list(offers)))
+    rows = list(CrewSignup.objects.filter(spots.live_signups()).filter(Q(boat__in=_my_boats(request.user)) | Q(pk__in=list(offers)))
                 .exclude(status="withdrawn").select_related("boat", "race", "race__series", "event", "series", "posting").distinct())
     off = season.called_off(rows)
     return [{**_signup_full(x, off), "boat_ids": sorted(offers.get(x.id, {}))} for x in rows]
@@ -1016,8 +1057,8 @@ def skipper_respond(request, pk: int, data: RespondIn):
                 su.boat = boat
         if su.status == "withdrawn":                        # they left while the skipper's page was open
             raise HttpError(409, "This sailor has withdrawn their request")
-        if not CrewSignup.objects.filter(spots.still_coming(), pk=su.pk).exists():
-            raise HttpError(409, "That race has already been sailed or is no longer scheduled")
+        if not CrewSignup.objects.filter(spots.live_signups(), pk=su.pk).exists():
+            raise HttpError(409, "That series has no races left to sail" if su.series_id else "That race has already been sailed or is no longer scheduled")
         changed = data.status != su.status
         if data.status == "accepted" and changed:
             if season.called_off([su])[su.pk]:
@@ -1033,6 +1074,7 @@ def skipper_respond(request, pk: int, data: RespondIn):
         su.status, su.seen_by_skipper = data.status, True
         su.save(update_fields=["boat", "status", "seen_by_skipper", "accepted_at", "wants_opening"])
         if su.boat:
+            season.share_answers(su)
             season.sync_openings(su.boat)
     if su.boat and changed and su.status in ("accepted", "declined"):
         _tell_sailor_answer(su, su.boat)
@@ -1050,22 +1092,20 @@ def skipper_roster(request, boat_id: int):
                     .select_related("race", "race__series", "event", "series"))
     off = season.called_off(accepted)
     targets = season.targets_for(boat)
-    rows = {}
-    for x in CrewRaceStatus.objects.filter(signup__in=accepted):
-        rows[(x.signup_id, x.race_id, x.event_id)] = x
+    rows = spots.answers(accepted)
     postings = list(boat.crew_postings.filter(is_open=True).select_related("race", "event"))
     filled = spots.filled(postings)
     outs = {key for key, row in rows.items() if row.status == "out"}
     out = []
     for t in targets:
         crew = []
-        rid, eid = (t.obj.pk, None) if t.kind == "race" else (None, t.obj.pk)
+        rid, eid = t.ids
         sid = t.obj.series_id if rid else None
         listed = {su.id for group in spots.aboard(accepted, rid, eid, sid) for su in group}        # each person once
         for su in accepted:
             if su.id not in listed:
                 continue
-            row = rows.get((su.id, t.obj.pk if t.kind == "race" else None, t.obj.pk if t.kind == "event" else None))
+            row = rows.get((su.id, rid, eid))
             crew.append({"signup_id": su.id, "status": row.status if row else "in",
                          "answered_by": row.source if row else ""})
         regular_in = len(spots.aboard(accepted, rid, eid, sid, outs)[1])
@@ -1153,7 +1193,6 @@ def skipper_set_racing(request, boat_id: int, data: RacingIn):
     if len(races) != len(set(data.race_ids)):
         raise HttpError(404, "One of those races is not coming up")
     result = season.set_racing(boat, races, data.racing, data.note)
-    season.sync_openings(boat)
     log_event("crew_boat_racing", request, boat=boat.id, races=len(races), racing=data.racing)
     return result
 
@@ -1162,7 +1201,7 @@ def skipper_set_racing(request, boat_id: int, data: RacingIn):
 def skipper_events(request, boat_id: int):
     """Upcoming events hosted by other clubs, with whether this boat is entering each."""
     boat = _my_boat(request.user, boat_id)
-    mine = set(BoatEvent.objects.filter(boat=boat, entered=True).values_list("event_id", flat=True))
+    _, mine, _ = season.sailing(boat)
     return [{"id": e.id, "label": e.label(), "date": e.date, "entered": e.id in mine} for e in season.upcoming_events()]
 
 
@@ -1170,20 +1209,8 @@ def skipper_events(request, boat_id: int):
 def skipper_event_entry(request, boat_id: int, event_id: int, data: EventEntryIn):
     boat = _my_boat(request.user, boat_id)
     event = get_object_or_404(season.upcoming_events(), pk=event_id)
-    notified = 0
-    if data.entered:
-        back = season.pulled_out(boat, season.Target("event", event))
-        BoatEvent.objects.update_or_create(boat=boat, event=event, defaults={"entered": True})
-        if back:                                                # the crew were told it was off
-            notified = season.notify_crew_racing(boat, [season.Target("event", event)], True, data.note)
-    else:
-        gone = BoatEvent.objects.filter(boat=boat, event=event, entered=True).exists()
-        BoatEvent.objects.update_or_create(boat=boat, event=event, defaults={"entered": False})
-        CrewPosting.objects.filter(boat=boat, event=event, is_open=True).update(is_open=False)
-        if gone:
-            notified = season.notify_crew_racing(boat, [season.Target("event", event)], False, data.note)
-    season.sync_openings(boat)
-    return {"ok": True, "notified": notified}
+    result = season.set_sailing(boat, [season.Target("event", event)], data.entered, data.note)
+    return {"ok": True, "notified": result["notified"]}
 
 
 @skipper_router.post("/skipper/signups/mark-seen")
@@ -1340,6 +1367,5 @@ def rc_postings(request):
 
 
 @manage_router.delete("/crew/postings/{pk}")
-def rc_delete_posting(request, pk: int):
-    season.remove_opening(get_object_or_404(CrewPosting, pk=pk, removed=False))
-    return {"ok": True}
+def rc_delete_posting(request, pk: int, rev: str = ""):
+    return _delete_posting(lambda: get_object_or_404(CrewPosting, pk=pk, removed=False), rev)

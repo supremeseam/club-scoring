@@ -1547,7 +1547,8 @@ export interface paths {
          * My Leave Boat
          * @description A regular crew member steps off the boat. Their request goes back to "available for any boat" (in the same
          *     series, if they joined for one), so other skippers can pick them up, and the skipper is told. This boat cannot take
-         *     that offer, or another they had open: only a new request puts them back.
+         *     that offer, or another they had open: only a new request puts them back. Any other regular place they had on it ends
+         *     too. A race they were accepted for by itself is a promise of its own: it stays, and the skipper is reminded of it.
          */
         post: operations["crew_api_my_leave_boat"];
         delete?: never;
@@ -5530,7 +5531,9 @@ export interface operations {
     };
     crew_api_skipper_delete_posting: {
         parameters: {
-            query?: never;
+            query?: {
+                rev?: string;
+            };
             header?: never;
             path: {
                 pk: number;
@@ -5805,7 +5808,9 @@ export interface operations {
     };
     crew_api_my_withdraw: {
         parameters: {
-            query?: never;
+            query?: {
+                rev?: string;
+            };
             header?: never;
             path: {
                 pk: number;
@@ -5825,7 +5830,9 @@ export interface operations {
     };
     crew_api_my_leave_boat: {
         parameters: {
-            query?: never;
+            query?: {
+                rev?: string;
+            };
             header?: never;
             path: {
                 pk: number;
@@ -6168,7 +6175,9 @@ export interface operations {
     };
     crew_api_rc_delete_posting: {
         parameters: {
-            query?: never;
+            query?: {
+                rev?: string;
+            };
             header?: never;
             path: {
                 pk: number;

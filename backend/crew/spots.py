@@ -32,11 +32,30 @@ def one_each(signups) -> list[CrewSignup]:
     return out
 
 
+def one_each_per_boat(signups) -> list[CrewSignup]:
+    boats: dict[int, list[CrewSignup]] = {}
+    for su in signups:
+        boats.setdefault(su.boat_id, []).append(su)
+    return [su for mine in boats.values() for su in one_each(mine)]
+
+
 def still_coming(prefix: str = "", today: date | None = None) -> Q:
     """Rows with no race or event, or one that has not been sailed or called off."""
     today = today or date.today()
     return ((Q(**{f"{prefix}race__isnull": True}) | Q(**{f"{prefix}race__status": Race.Status.SCHEDULED, f"{prefix}race__date__gte": today}))
             & (Q(**{f"{prefix}event__isnull": True}) | Q(**{f"{prefix}event__active": True, f"{prefix}event__date__gte": today})))
+
+
+def series_live(today: date | None = None) -> Q:
+    """Sign-ups for a whole series only while it has a race left to sail, or has no dates yet. A new date brings them back."""
+    races = Race.objects.filter(series=OuterRef("series"))
+    return (Q(series__isnull=True) | Q(Exists(races.filter(status=Race.Status.SCHEDULED, date__gte=today or date.today())))
+            | (~Q(series__status=Series.Status.COMPLETE) & ~Q(Exists(races))))
+
+
+def live_signups(today: date | None = None) -> Q:
+    """Sign-ups for something that can still be sailed: what a skipper is shown and can answer."""
+    return still_coming(today=today) & series_live(today)
 
 
 def live_openings(today: date | None = None):
@@ -63,8 +82,28 @@ def aboard(accepted, race_id, event_id, series_id, outs=frozenset()) -> tuple[li
     return single, [s for s in regular if person(s) not in not_regular]
 
 
+def answers(accepted) -> dict[tuple, CrewRaceStatus]:
+    """The answer that counts, by (sign-up id, race id, event id). However many ways a person is on a boat's regular crew
+    they have one answer for a race: what they or the skipper said, before a missed deadline or a question still open."""
+    accepted = list(accepted)
+    rows = {(x.signup_id, x.race_id, x.event_id): x for x in CrewRaceStatus.objects.filter(signup__in=accepted)}
+    places: dict[tuple, list[CrewSignup]] = {}
+    for s in accepted:
+        if s.race_id is None and s.event_id is None:
+            places.setdefault((s.boat_id, person(s)), []).append(s)
+    for mine in places.values():
+        for target in {(r, e) for s in mine for (pk, r, e) in rows if pk == s.id} if len(mine) > 1 else ():
+            best = max((rows[(s.id, *target)] for s in mine if (s.id, *target) in rows), key=_weight)
+            rows.update({(s.id, *target): best for s in mine})
+    return rows
+
+
+def _weight(row: CrewRaceStatus):
+    return (row.source in ("crew", "skipper"), row.source == "timeout", row.updated_at)
+
+
 def outs_of(accepted) -> set[tuple]:
-    return {(x.signup_id, x.race_id, x.event_id) for x in CrewRaceStatus.objects.filter(signup__in=accepted, status="out")}
+    return {key for key, row in answers(accepted).items() if row.status == "out"}
 
 
 def follows_roster(p: CrewPosting) -> bool:

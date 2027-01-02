@@ -249,8 +249,9 @@ export function PostingEditor({ boat, races, events }: { boat: BoatRow; races: S
     } catch (e) { toastError(e); if (isChanged(e)) await refresh(); }
   };
   const remove = async (p: Posting) => {
-    if (!window.confirm("Delete this opening? Crew you accepted stay on your roster. Sailors still waiting for an answer are emailed that it is gone. To stop taking requests but keep it, choose Close instead.")) return;
-    try { await api(`/crew/skipper/postings/${p.id}`, { method: "DELETE" }); await refresh(); } catch (e) { toastError(e); }
+    if (!window.confirm(`Delete this opening: ${p.role || "Crew"}, ${p.race || "any race"}? Crew you accepted stay on your roster. Sailors still waiting for an answer are emailed that it is gone. To stop taking requests but keep it, choose Close instead.`)) return;
+    try { await api(`/crew/skipper/postings/${p.id}?rev=${p.rev ?? ""}`, { method: "DELETE" }); } catch (e) { toastError(e); }
+    await refresh();                                            // after a refusal too, so the next try is about what is there now
   };
   return (
     <Stack gap="sm">

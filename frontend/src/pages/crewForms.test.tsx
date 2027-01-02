@@ -103,6 +103,62 @@ describe("a sign-up form that is out of date", () => {
     expect(refreshed).toHaveBeenCalledWith({ queryKey: ["/crew/board"] });
   });
 
+  const send = () => act(async () => { document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  const boardWith = (postings: Posting[]) => ({ boats: postings.length ? [{ boat_id: 1, name: "Alba", sail_number: "12", design: "", fleet: "", notes: "", postings }] : [], races: [], open_to_any: 0 });
+  const moved = { ...posting, key: "k2", race_id: 2, race: "Wednesday Night - Race 2 (Jan 11)", role: "Foredeck" };
+  const email = () => document.querySelector<HTMLInputElement>("input[type=email]")!;
+
+  it("asks for the opening as it is now only after showing it, and keeps what was typed", async () => {
+    api.mockImplementation(async (path: string) => {
+      if (path === "/crew/signups") throw new ApiError(409, "Alba has changed this opening.", "opening_changed");
+    });
+    await show(<SignupModal target={target} onClose={() => {}} />);
+    qc.setQueryData(["/crew/board"], boardWith([moved]));
+    await act(async () => type(email(), "casey@example.org"));
+    await send();
+    expect(signups()).toHaveLength(1);                         // nothing is sent again by itself
+    const form = () => document.querySelector("form")!.textContent;
+    for (const part of ["Race 2 (Jan 11)", "Foredeck"]) expect(form()).toContain(part);
+    expect(form()).not.toContain("Race 1 (Jan 04)");
+    expect(button("Ask for this opening instead")).toBeTruthy();
+    api.mockResolvedValue({ id: 1, token: "t", status: "pending", skipper_told: true });
+    await send();
+    expect(signups()[1][1].body).toMatchObject({ posting_id: 5, posting_key: "k2", race_id: 2, email: "casey@example.org" });
+  });
+
+  it("lets a sailor choose again when the opening has gone, without typing everything again", async () => {
+    answers["/crew/options"] = { crew_boats: [{ id: 1, name: "Alba", sail_number: "12" }], races: [], events: [] };
+    api.mockImplementation(async (path: string) => {
+      if (path === "/crew/signups") throw new ApiError(404, "That opening has closed.");
+    });
+    await show(<SignupModal target={target} onClose={() => {}} />);
+    qc.setQueryData(["/crew/board"], boardWith([]));
+    await act(async () => type(email(), "casey@example.org"));
+    await send();
+    expect(document.querySelector("form")!.textContent).not.toContain("You are asking for");
+    expect(document.querySelector("form")!.textContent).toContain("Leave empty to offer to crew on any boat");
+    expect(email().value).toBe("casey@example.org");
+    await send();
+    expect(signups()[1][1].body).toMatchObject({ posting_id: null, posting_key: "" });
+  });
+
+  it("keeps what was typed when the form is closed, until it has been sent", async () => {
+    answers["/crew/board"] = boardWith([posting, { ...moved, id: 6 }]);
+    await show(<CrewBoard />);
+    const open = () => act(async () => button("Offer to crew on any boat").click());
+    const close = () => act(async () => document.querySelector<HTMLElement>("[aria-label=Close]")!.click());
+    await open();
+    await act(async () => type(email(), "casey@example.org"));
+    await close();
+    await open();
+    expect(email().value).toBe("casey@example.org");
+    api.mockResolvedValue({ id: 1, token: "t", status: "pending", skipper_told: true });
+    await send();
+    await act(async () => button("Done").click());
+    await open();
+    expect(email().value).toBe("");
+  });
+
   it("says on the receipt what the server saved", async () => {
     api.mockResolvedValue({ id: 1, token: "t", status: "pending", skipper_told: true, boat: "Alba", race: "Wednesday Night - Race 1 (Jan 04)", role: "Bow" });
     await show(<SignupModal target={{ label: "any boat" }} onClose={() => {}} />);
@@ -129,6 +185,15 @@ describe("a sailor's own page", () => {
     answers["/crew/my/signups"] = [{ ...row, id: 1, called_off: "boat" }, { ...row, id: 2, called_off: "" }];
     await show(<MySignups />);
     expect(document.body.textContent!.match(/Alba is not sailing this/g)).toHaveLength(1);
+  });
+
+  it("says when a series is over, and sends what it was showing when withdrawing", async () => {
+    answers["/crew/my/signups"] = [{ id: 3, rev: "r9", status: "pending", boat: "Alba", boat_id: 1, race: "Spring (whole series)", race_id: null, role: "", message: "", created: "", called_off: "over" }];
+    vi.stubGlobal("confirm", () => true);
+    await show(<MySignups />);
+    expect(document.body.textContent).toContain("This series has finished");
+    await act(async () => button("Withdraw").click());
+    expect(api).toHaveBeenCalledWith("/crew/my/signups/3/withdraw?rev=r9", { method: "POST" });
   });
 });
 
@@ -164,6 +229,18 @@ describe("skipper screen", () => {
     api.mockResolvedValue({});
     await act(async () => button("Save changes").click());                  // the second try is made knowing how things are
     expect(api.mock.calls[1][1].body).toMatchObject({ rev: "r2", is_open: false, role: "Foredeck" });
+  });
+
+  it("deletes only the opening it is showing, and asks afresh after a change", async () => {
+    const ask = vi.fn(() => true);
+    vi.stubGlobal("confirm", ask);
+    await show(<PostingEditor boat={openEvents} races={[]} events={[]} />);
+    const refreshed = vi.spyOn(qc, "invalidateQueries");
+    api.mockRejectedValueOnce(new ApiError(409, "This opening changed", "posting_changed"));
+    await act(async () => button("Delete").click());
+    expect(api.mock.calls).toEqual([["/crew/skipper/postings/5?rev=r1", { method: "DELETE" }]]);
+    expect(refreshed).toHaveBeenCalledWith({ queryKey: ["/crew/skipper/overview"] });
+    expect((ask.mock.calls as unknown[][])[0][0]).toContain("Bow, Island Race");        // names what will go
   });
 
   it("refreshes everything that shows an event after leaving it", async () => {

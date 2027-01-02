@@ -56,6 +56,8 @@ The skipper can mark someone in or out by hand.
 | 4 | one reminder if still unanswered |
 | 3 | still unanswered: marked *out*, a spot is **opened to everyone**, the skipper is told |
 A **No** at any time does the same straight away. A later **Yes** takes the opened spot back if nobody has filled it.
+Someone on the regular crew twice (for the season and for a series) is asked once, and one answer covers both, also if
+they join the second way after answering. What the sailor or the skipper said always counts before a missed deadline.
 If the skipper has closed or deleted that race's opening, no spot is opened; they are still told.
 The opened spot is an ordinary opening on the crew board, so opted-in sailors who are not already signed up for that
 race get the usual alert email. The links need no login (they are signed per sailor and race), and answering takes a
@@ -95,20 +97,25 @@ opening posted before they joined, for any race or for each race it names.
 - **Deleting an opening** keeps the crew accepted through it on the roster. Sailors still waiting are emailed that it is
   gone, and their request is closed. Closing an opening changes nobody.
 - **Changing its race** is refused once crew are accepted on it. Requests still waiting stay with the race they were for.
-- **Out-of-date pages.** If an opening changed after a skipper opened it, their edit is refused, their wording is kept on the
-  form, and they see how it is now. If it changed after a sailor opened the sign-up form (race, date or position), nothing
-  is sent and the form says what the opening is now.
+- **Out-of-date pages.** If an opening changed after a skipper opened it, their edit or delete is refused and they see how it
+  is now; wording typed in an edit is kept. If it changed after a sailor opened the sign-up form (race, date or position),
+  nothing is sent: the form shows what the opening is now and asks again. If it has closed or filled, the same form lets
+  them choose another boat or race. What they typed stays until it is sent or they leave the page. A sailor's own old page
+  cannot withdraw them from a boat they have joined since.
 - **Leaving a boat.** That boat can no longer see or accept the sailor's offer to crew elsewhere, however many boats its
-  skipper manages. To come back, the sailor asks the boat again.
+  skipper manages. To come back, the sailor asks the boat again. Leaving ends every regular place on that boat, for the
+  season and for any series. A race they were accepted for by itself stays, and the email to the skipper names it.
 - **Two places, one person.** Regular crew who withdraw a request for one race are out of that race too, and stay on the
   crew for the others.
-- **Past or cancelled races** leave the skipper's list and can no longer be answered.
+- **Past or cancelled races** leave the skipper's list and can no longer be answered. The same goes for a request for a whole
+  series once it has no race left to sail; a new date brings it back. A series with no dates yet can still take crew.
 - **An inactive boat** has no openings on the board and sends no alerts.
 
 ## Races and series
 Under **Which races we are sailing** a skipper ticks a whole series at once or individual races. The race committee's
-series entry is the default. **Un-ticking a race cancels it for the boat**: the crew who were counting on it get one
-email listing the races (with an optional note), the boat's openings for those races close, and nothing more is asked of
+series entry is the default. A race or event the boat has an open opening or accepted crew for is ticked as well, until the
+skipper says otherwise: what the skipper last said always wins. **Un-ticking a race cancels it for the boat**: the crew who were counting on it get one
+email each, however many ways they are on the crew, listing the races (with an optional note), the boat's openings for those races close, and nothing more is asked of
 the crew for them. Accepted places and waiting requests are kept, and both the sailor and the skipper see "not sailing"
 beside them. Nobody new can ask for or be accepted onto that race on that boat; other boats are not affected. Sailors still
 waiting get no email, and can be answered if the boat comes back. Ticking it again emails "racing after all". Races the committee has not entered the boat in can be

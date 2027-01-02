@@ -1,9 +1,9 @@
 import { Alert, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api } from "../../api/client";
+import { api, ApiError } from "../../api/client";
 
-type Info = { name: string; boat: string; label: string; date: string; status: "in" | "out" | "waiting" };
+type Info = { name: string; boat: string; label: string; date: string; status: "in" | "out" | "waiting" | "cancelled" };
 
 /** Where the "Can you sail this one?" email lands. Answering needs a click, so a mail scanner opening the link
  * cannot answer for anyone. The answer can be changed any time until the race. */
@@ -32,8 +32,9 @@ export default function CrewRsvp() {
     try {
       await api("/crew/rsvp/answer", { method: "POST", body: { ...body, status } });
       setInfo((i) => (i ? { ...i, status } : i));
-    } catch {
-      setState("failed");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setInfo((i) => (i ? { ...i, status: "cancelled" } : i));   // the boat pulled out meanwhile
+      else setState("failed");
     } finally {
       setBusy(false);
     }
@@ -41,8 +42,17 @@ export default function CrewRsvp() {
 
   if (state === "loading") return <Text>One moment...</Text>;
   if (state === "failed" || !info) return <Alert color="red">This link is not valid, or the race has passed. Ask the skipper if you need to change your answer.</Alert>;
+  if (info.status === "cancelled") {
+    return (
+      <Stack maw={520} className="crew-page">
+        <Title order={2}>No need to answer</Title>
+        <Text>{info.name}, {info.boat} is not sailing <b>{info.label}</b>.</Text>
+        <Button component={Link} to="/crew" variant="default" w="fit-content">Crew board</Button>
+      </Stack>
+    );
+  }
   return (
-    <Stack maw={520}>
+    <Stack maw={520} className="crew-page">
       <Title order={2}>Can you sail?</Title>
       <Text>{info.name}, {info.boat} is racing <b>{info.label}</b>.</Text>
       {info.status === "in" && <Alert color="green" title="You are in">The skipper is counting on you. Changed your mind? Say so below.</Alert>}

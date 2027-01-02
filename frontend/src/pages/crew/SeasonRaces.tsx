@@ -33,11 +33,11 @@ export default function SeasonRaces({ signupId, boat }: { signupId: number; boat
         <Stack gap={6} mt="xs">
           <Text size="sm" c="dimmed">You're on the crew for {boat}. Tap "Can't make it" for any race you can't sail and the skipper is told.</Text>
           {rows.map((r) => {
-            const out = r.status === "out";
+            const out = r.status === "out", cancelled = r.status === "cancelled";
             return (
-              <Group key={r.key} justify="space-between" wrap="nowrap" gap="xs">
-                <Text size="sm" td={out ? "line-through" : undefined} c={out ? "dimmed" : undefined}>{r.label}</Text>
-                {out
+              <Group key={r.key} justify="space-between" gap="xs">
+                <Text size="sm" td={out || cancelled ? "line-through" : undefined} c={out || cancelled ? "dimmed" : undefined}>{r.label}</Text>
+                {cancelled ? <Text size="sm">{boat} is not sailing this</Text> : out
                   ? <Button size="compact-sm" style={{ flex: "none" }} variant="light" onClick={() => answer(r, "in")}>I can sail it</Button>
                   : <Button size="compact-sm" style={{ flex: "none" }} variant="light" color="red" onClick={() => answer(r, "out")}>Can't make it</Button>}
               </Group>

@@ -58,6 +58,56 @@ body {
 }
 :root[data-mantine-color-scheme="dark"] .site-header .burgee { background: #fff; border-radius: 6px; padding: 2px 4px; }
 
+/* ---- crew board: used on phones, often by people with tired eyes or wet hands ---- */
+.crew-page .mantine-Button-root,
+.site-header .mantine-Button-root {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  min-height: 44px;
+  min-width: 44px;
+  padding-block: 6px;
+}
+.crew-page .mantine-Button-label,
+.site-header .mantine-Button-label { white-space: normal; height: auto; overflow: visible; }
+.crew-page .mantine-Badge-root { height: auto; }
+.crew-page .mantine-Badge-label { white-space: normal; overflow: visible; }
+.crew-page .mantine-Checkbox-label { padding-block: 12px; }
+.crew-page .mantine-Checkbox-inner { margin-top: 12px; }
+.crew-page .boat-link { display: flex; align-items: center; min-height: 44px; }
+.crew-page .mantine-Input-input,
+.crew-page .mantine-Tabs-tab { min-height: 44px; }
+.crew-page .mantine-Modal-close { width: 44px; height: 44px; }
+.site-header a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+.crew-page .long-words { overflow-wrap: anywhere; }
+/* a phone with enlarged text: sizes in px, so that the gaps do not grow with the words and push the menu off the side */
+@media (max-width: 36em) {
+  .site-header > .mantine-Group-root { padding-inline: 12px; gap: 8px; }
+  .site-header > .mantine-Group-root > .mantine-Group-root { gap: 8px; min-width: 0; }
+  .site-header > .mantine-Group-root > .mantine-Group-root:last-child { flex: none; }
+  .site-header .mantine-Button-root { padding-inline: 8px; }
+  .site-header .mantine-Button-root, .site-header a { font-size: min(0.875rem, 6.5vw); }
+  .site-brand { min-width: 44px; flex: 0 1 auto; }
+  .site-brand .name { white-space: normal; line-height: 1.1; font-size: min(1.25rem, 6vw); }
+  .site-brand .burgee { min-width: 30px; flex: 0 1 auto; object-fit: contain; }
+}
+/* darker than the theme's own shades, which are too pale to read outdoors */
+:root[data-mantine-color-scheme="light"] .crew-page {
+  --mantine-color-dimmed: var(--mantine-color-gray-7);
+  --mantine-color-placeholder: var(--mantine-color-gray-7);
+  --mantine-color-gray-light-color: var(--mantine-color-gray-8);
+  --mantine-color-green-light-color: color-mix(in srgb, var(--mantine-color-green-9) 70%, black);
+  --mantine-color-yellow-light-color: color-mix(in srgb, var(--mantine-color-yellow-9) 55%, black);
+  --mantine-color-red-light-color: color-mix(in srgb, var(--mantine-color-red-9) 85%, black);
+  --mantine-color-orange-text: color-mix(in srgb, var(--mantine-color-orange-9) 80%, black);
+  --mantine-color-yellow-filled: color-mix(in srgb, var(--mantine-color-yellow-9) 60%, black);
+  --mantine-color-gray-filled: var(--mantine-color-gray-7);
+  --mantine-color-green-filled: color-mix(in srgb, var(--mantine-color-green-9) 85%, black);
+  --mantine-color-green-filled-hover: color-mix(in srgb, var(--mantine-color-green-9) 70%, black);
+}
+:root[data-mantine-color-scheme="light"] :is(.crew-page, .site-header) { --mantine-color-red-filled: var(--mantine-color-red-9); }
+
 /* ---- hero ---- */
 .hero {
   position: relative;

@@ -133,7 +133,8 @@ class CrewSignup(models.Model):
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     seen_by_skipper = models.BooleanField(default=False)
     wants_opening = models.BooleanField(default=False)              # no skipper could be told: email them about an opening, once
-    left_boat = models.ForeignKey("boats.Boat", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    left_boats = models.JSONField(default=list, blank=True)         # ids of boats they stepped off: this offer is not for those
+    skipper_emailed_at = models.DateTimeField(null=True, blank=True)    # when an email about it was accepted for sending
     accepted_at = models.DateTimeField(null=True, blank=True)       # when the skipper said yes
     acknowledged_at = models.DateTimeField(null=True, blank=True)   # when the sailor agreed to the crew-board terms
     token_hash = models.CharField(max_length=64, blank=True)        # lets a no-account sailor check/withdraw

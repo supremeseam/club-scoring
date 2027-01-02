@@ -2,19 +2,23 @@
 export type Posting = {
   id: number; race_id: number | null; event_id?: number | null; series_id?: number | null; race: string; race_date?: string | null;
   role: string; spots: number; experience: string; notes: string; interested?: number; is_open?: boolean; filled?: number;
+  key?: string; rev?: string;                 // what the page was showing, sent back so that an old page cannot overwrite a change
+  pulled_out?: boolean;
 };
+/** Why a sign-up's race is not happening: off for everyone, or only this boat has pulled out. */
+export type CalledOff = "" | "boat" | "event";
 export type BoardBoat = { boat_id: number; name: string; sail_number: string; design: string; fleet: string; notes: string; postings: Posting[] };
 export type BoardRace = { race_id: number; label: string; date: string; volunteers: number };
 export type Board = { boats: BoardBoat[]; races: BoardRace[]; open_to_any: number };
 export type Options = { boats: { id: number; name: string; sail_number: string }[]; crew_boats: { id: number; name: string; sail_number: string }[]; all_boats: { id: number; name: string; sail_number: string }[]; races: { id: number; label: string }[]; events?: { id: number; label: string }[]; alerts_enabled?: boolean };
 export type SignupStatus = {
   id: number; status: "pending" | "accepted" | "declined" | "withdrawn"; boat: string; boat_id: number | null;
-  race: string; race_id: number | null; event_id?: number | null; role: string; message: string; created: string;
+  race: string; race_id: number | null; event_id?: number | null; role: string; message: string; created: string; called_off?: CalledOff;
   skipper_contact?: { name?: string; email?: string; phone?: string; note?: string };
 };
 export type SignupFull = SignupStatus & { name: string; email: string; phone: string; experience: string; seen: boolean; boat_ids: number[] };
 /** Who heard about a new request, so the page can say what happens next. */
-export type SignupSent = { id: number; token: string; status: string; skipper_told?: boolean; committee_told?: boolean; will_email?: boolean };
+export type SignupSent = { id: number; token: string; status: string; boat?: string; race?: string; role?: string; skipper_told?: boolean; told_earlier?: boolean; committee_told?: boolean; will_email?: boolean };
 export type CrewInfo = { notes: string; contact_name: string; contact_email: string; contact_phone: string; contact_preference: "app" | "email" | "phone"; crew_size: number | null };
 export type SkipperOverview = {
   boats: { id: number; name: string; sail_number: string; design: string; info: CrewInfo; postings: Posting[] }[];
@@ -22,7 +26,7 @@ export type SkipperOverview = {
   races: { id: number; label: string }[];
   events: { id: number; label: string }[];
 };
-export type RosterCrew = { signup_id: number; name: string; email: string; phone: string; experience: string; kind: "season" | "race"; race: string };
+export type RosterCrew = { signup_id: number; name: string; email: string; phone: string; experience: string; kind: "season" | "race"; race: string; called_off?: CalledOff };
 export type RosterRace = {
   key: string; kind: "race" | "event"; label: string; date: string; in_count: number; size: number | null; usual_size: number | null;
   crew: { signup_id: number; status: "in" | "out" | "waiting"; answered_by: string }[];

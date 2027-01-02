@@ -1,16 +1,17 @@
 import { Alert, Anchor, Badge, Button, Card, Checkbox, Group, List, Modal, MultiSelect, Select, SegmentedControl, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
+import { CalledOff } from "../crew/CalledOff";
 import SeasonRaces from "../crew/SeasonRaces";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, useGet } from "../../api/client";
+import { api, ApiError, useGet } from "../../api/client";
 import { BOARD_NOTICE, SAILOR_ACK } from "../../lib/crewTerms";
 import { useAuth } from "../../auth";
 import { useSite } from "../../components/Brand";
 import { Query, toastError, toastOk } from "../../components/bits";
 import { STATUS_COLOR, type Board, type Options, type Posting, type SignupSent, type SignupStatus } from "../../lib/crew";
 
-type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_id?: number; series_id?: number; label: string };
+type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_id?: number; series_id?: number; label: string; posting?: Posting };
 
 function AlertSignup() {
   const opts = useGet<Options>("/crew/options");
@@ -61,14 +62,27 @@ function AlertSignup() {
 export function sentMessage(sent: SignupSent, email: string, alertsOn: boolean): string {
   if (!alertsOn) return "The skipper or race committee will see it when they sign in.";
   if (sent.will_email) {
-    return `No skipper has an opening for this yet, or we have no way to email them. ${sent.committee_told ? "We have told the race committee. " : ""}`
+    return `No skipper has an opening for this yet, or we have no way to email them. ${sent.committee_told ? "We have emailed the race committee. " : ""}`
       + `Your offer is saved, and we'll email ${email} if an opening becomes available.`;
   }
   if (!sent.skipper_told) {
-    return `We could not email the skipper, but they will see your request when they sign in. ${sent.committee_told ? "We have told the race committee. " : ""}`
+    return `We could not email the skipper, but they will see your request when they sign in. ${sent.committee_told ? "We have emailed the race committee. " : ""}`
       + `We'll email ${email} when a skipper answers.`;
   }
-  return `We've told the skipper. We'll email ${email} when a skipper answers.`;
+  // at most one email a week goes to a boat whose skipper has not signed in here yet
+  if (sent.told_earlier) return `We already emailed this boat this week about sailors who want to crew. They will see your request when they sign in. We'll email ${email} when a skipper answers.`;
+  return `We've emailed the skipper. We'll email ${email} when a skipper answers.`;
+}
+
+/** Boat, race with its date, and position: the same words before sending and on the receipt. */
+function Asked({ boat, race, role }: { boat: string; race: string; role: string }) {
+  return (
+    <div>
+      <Text><b>Boat:</b> {boat || "any boat"}</Text>
+      <Text><b>Race:</b> {race || (boat ? "any race this season" : "any race")}</Text>
+      {role && <Text><b>Position:</b> {role}</Text>}
+    </div>
+  );
 }
 
 export function SignupModal({ target, onClose }: { target: Target; onClose: () => void }) {
@@ -102,7 +116,7 @@ export function SignupModal({ target, onClose }: { target: Target; onClose: () =
       await api("/auth/csrf");
       const result = await api<SignupSent>("/crew/signups", {
         method: "POST",
-        body: { ...f, posting_id: target.posting_id ?? null, boat_id: boat ? Number(boat) : null,
+        body: { ...f, posting_id: target.posting_id ?? null, posting_key: target.posting?.key ?? "", boat_id: boat ? Number(boat) : null,
           series_id: target.series_id ?? null, acknowledged: ack,
           race_id: race?.startsWith("race-") ? Number(race.slice(5)) : null, event_id: race?.startsWith("event-") ? Number(race.slice(6)) : null },
       });
@@ -111,15 +125,19 @@ export function SignupModal({ target, onClose }: { target: Target; onClose: () =
       await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });
     } catch (ex) {
       setError({ text: ex instanceof Error ? ex.message : "Could not send" });
+      // the board behind this form is out of date as well; the form stays, with what was typed
+      if (ex instanceof ApiError && ex.code === "opening_changed") void qc.invalidateQueries({ queryKey: ["/crew/board"] });
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Modal opened onClose={onClose} title={`Crew sign-up: ${target.label}`} size="lg">
+    <Modal opened onClose={onClose} title={`Crew sign-up: ${target.label}`} size="lg" className="crew-page" closeButtonProps={{ "aria-label": "Close" }}>
       {sent ? (
         <Stack>
           <Alert color="green" title="Request sent">
+            <Asked boat={sent.boat ?? ""} race={sent.race ?? ""} role={sent.role ?? ""} />
+            <Text my="xs">You are not on the crew until a skipper accepts.</Text>
             {sentMessage(sent, f.email, !!opts.data?.alerts_enabled)}{" "}
             {user ? "You can follow it under My sign-ups." : "To follow or withdraw it, sign in with that same email address and open My sign-ups."}
           </Alert>
@@ -128,6 +146,12 @@ export function SignupModal({ target, onClose }: { target: Target; onClose: () =
       ) : (
         <form onSubmit={submit}>
           <Stack>
+            {target.posting && (
+              <Card withBorder padding="sm">
+                <Text fw={700}>You are asking for</Text>
+                <Asked boat={target.label} race={target.posting.race} role={target.posting.role || "Crew"} />
+              </Card>
+            )}
             {seriesLocked && <Text size="sm">You'll be regular crew on {target.label} for the whole series. You can say no to individual races later.</Text>}
             {!locked && !seriesLocked && (
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -180,12 +204,13 @@ function MyRequests() {
       <Title order={4} mb="xs">Your requests</Title>
       <Stack gap="xs">
         {rows.map((s) => (
-          <Group key={s.id} justify="space-between" wrap="nowrap" align="flex-start">
+          <Group key={s.id} justify="space-between" align="flex-start">
             <div>
               <Group gap="xs">
                 <Text fw={600}>{s.boat || "Any boat"}{s.race ? `, ${s.race}` : ""}</Text>
                 <Badge color={STATUS_COLOR[s.status]}>{s.status}</Badge>
               </Group>
+              {s.status !== "declined" && <CalledOff off={s.called_off} boat={s.boat} />}
               {s.skipper_contact && (
                 <Text size="sm">Skipper: {[s.skipper_contact.name, s.skipper_contact.email, s.skipper_contact.phone, s.skipper_contact.note].filter(Boolean).join(" - ")}</Text>
               )}
@@ -211,7 +236,7 @@ function PostingRow({ p, onJoin }: { p: Posting; onJoin: () => void }) {
   const l = p.race ? splitLabel(p.race) : null;
   const title = l ? [l.what, l.when].filter(Boolean).join(" · ") || l.series : "Any race";
   return (
-    <Group justify="space-between" wrap="nowrap" align="center" gap="xs">
+    <Group justify="space-between" align="center" gap="xs">
       <div style={{ minWidth: 0 }}>
         <Text size="sm" fw={500}>{title}</Text>
         <Text size="xs" c="dimmed">
@@ -244,7 +269,7 @@ function PostingGroups({ postings, onJoin, onJoinSeries }: { postings: Posting[]
         const spots = Math.max(...g.items.map((p) => p.spots));
         return (
           <div key={g.key}>
-            <Group justify="space-between" wrap="nowrap" gap="xs" onClick={() => setOpen({ ...open, [g.key]: !shown })} style={{ cursor: "pointer" }}>
+            <Group justify="space-between" gap="xs" onClick={() => setOpen({ ...open, [g.key]: !shown })} style={{ cursor: "pointer" }}>
               <div style={{ minWidth: 0 }}>
                 <Text size="sm" fw={600}>{g.series || "Any race"}</Text>
                 <Text size="xs" c="dimmed">{g.items.length} race{g.items.length === 1 ? "" : "s"} · up to {spots} spot{spots === 1 ? "" : "s"}</Text>
@@ -305,11 +330,12 @@ function HowItWorks() {
 export default function CrewBoard() {
   const board = useGet<Board>("/crew/board");
   const { user } = useAuth();
+  const emails = useGet<Options>("/crew/options").data?.alerts_enabled;
   const cognito = useSite().data?.auth_mode === "cognito";
   const [target, setTarget] = useState<Target | null>(null);
   const [alertsOpen, setAlertsOpen] = useState(false);
   return (
-    <Stack>
+    <Stack className="crew-page">
       <div>
         <Title order={2}>Crew board</Title>
         <Text>Find a boat to sail on, or find crew for your own boat.</Text>
@@ -317,7 +343,7 @@ export default function CrewBoard() {
       <HowItWorks />
       <Group gap="xs">
           <Button onClick={() => setTarget({ label: "any boat or race" })}>Offer to crew on any boat</Button>
-          <Button variant="light" onClick={() => setAlertsOpen((o) => !o)}>{alertsOpen ? "Hide email alerts" : "Email me openings"}</Button>
+          {emails && <Button variant="light" onClick={() => setAlertsOpen((o) => !o)}>{alertsOpen ? "Hide email alerts" : "Email me openings"}</Button>}
           {user && <Button component={Link} to="/crew/my" variant="light">My sign-ups</Button>}
           {!user && !cognito && <Button component={Link} to="/crew/join" variant="default">Skipper or crew account</Button>}
           {!user && cognito && <Button component={Link} to="/login" variant="default">Sign in</Button>}
@@ -333,12 +359,12 @@ export default function CrewBoard() {
             <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
               {b.boats.map((boat) => (
                 <Card key={boat.boat_id} withBorder>
-                  <Anchor component={Link} to={`/boats/${boat.boat_id}`} fw={700}>{boat.name}</Anchor>
+                  <Anchor component={Link} to={`/boats/${boat.boat_id}`} fw={700} className="boat-link">{boat.name}</Anchor>
                   <Text size="xs" c="dimmed" mb={4}>{[boat.sail_number, boat.design, boat.fleet].filter(Boolean).join(" · ")}</Text>
                   {boat.notes && <Text size="sm" mb="xs" lineClamp={3}>{boat.notes}</Text>}
                   <PostingGroups postings={boat.postings}
                     onJoinSeries={(sid, name) => setTarget({ boat_id: boat.boat_id, series_id: sid, label: `${boat.name}, ${name}` })}
-                    onJoin={(p) => setTarget({ posting_id: p.id, boat_id: boat.boat_id, race_id: p.race_id ?? undefined, event_id: p.event_id ?? undefined, label: boat.name })} />
+                    onJoin={(p) => setTarget({ posting: p, posting_id: p.id, boat_id: boat.boat_id, race_id: p.race_id ?? undefined, event_id: p.event_id ?? undefined, label: boat.name })} />
                   <Button mt="sm" size="compact-sm" variant="light" onClick={() => setTarget({ boat_id: boat.boat_id, label: boat.name })}>
                     Ask to crew all season
                   </Button>

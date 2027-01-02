@@ -90,10 +90,18 @@ opening posted before they joined, for any race or for each race it names.
 - **One person, one spot.** A sailor has one request per boat and race, and someone on the regular crew who was also
   accepted for a race counts once. People are matched by email address.
 - **Full.** A sailor cannot ask for an opening that has just filled. A skipper who accepts one more than there is room
-  for is told so first, and can take them anyway.
+  for is told so first, and can take them anyway. For regular crew every race and event they would sail is checked, and the
+  full ones are named. With no crew size set, a race counts as full when its openings are.
 - **Deleting an opening** keeps the crew accepted through it on the roster. Sailors still waiting are emailed that it is
   gone, and their request is closed. Closing an opening changes nobody.
 - **Changing its race** is refused once crew are accepted on it. Requests still waiting stay with the race they were for.
+- **Out-of-date pages.** If an opening changed after a skipper opened it, their edit is refused, their wording is kept on the
+  form, and they see how it is now. If it changed after a sailor opened the sign-up form (race, date or position), nothing
+  is sent and the form says what the opening is now.
+- **Leaving a boat.** That boat can no longer see or accept the sailor's offer to crew elsewhere, however many boats its
+  skipper manages. To come back, the sailor asks the boat again.
+- **Two places, one person.** Regular crew who withdraw a request for one race are out of that race too, and stay on the
+  crew for the others.
 - **Past or cancelled races** leave the skipper's list and can no longer be answered.
 - **An inactive boat** has no openings on the board and sends no alerts.
 
@@ -101,10 +109,13 @@ opening posted before they joined, for any race or for each race it names.
 Under **Which races we are sailing** a skipper ticks a whole series at once or individual races. The race committee's
 series entry is the default. **Un-ticking a race cancels it for the boat**: the crew who were counting on it get one
 email listing the races (with an optional note), the boat's openings for those races close, and nothing more is asked of
-the crew for them. Ticking it again emails "racing after all". Races the committee has not entered the boat in can be
+the crew for them. Accepted places and waiting requests are kept, and both the sailor and the skipper see "not sailing"
+beside them. Nobody new can ask for or be accepted onto that race on that boat; other boats are not affected. Sailors still
+waiting get no email, and can be answered if the boat comes back. Ticking it again emails "racing after all". Races the committee has not entered the boat in can be
 ticked too. When posting an opening, choose **Every race in <series>** to make one opening per race the boat is sailing;
-subscribers get a single email listing the races, not one per race. Un-entering an outside event does the same, and
-nothing recruits for it until the skipper enters it again or posts an opening for it.
+subscribers get a single email listing the races, not one per race. Un-entering an outside event does the same.
+Reopening or posting an opening for something the boat had left also means it is sailing it after all, and the crew are
+emailed.
 
 ## Other clubs' events
 The club website publishes the channel race calendar at `/schedule.json`. The race app reads it (nightly, and from the
@@ -136,6 +147,10 @@ In the app: a skipper sees a red count in the header and on the *Requests* tab u
 By email (when `CREW_MAIL_FROM` is set): the skipper is told when someone asks to crew on their boat and when an accepted
 sailor withdraws; the sailor is told when a skipper accepts or declines. The request email names no sailor: the details
 are behind the skipper's sign-in.
+
+A boat with no skipper login has its contact email told at most once a week. Only an email that the mail service accepted
+counts: after a failure the next request tries again, and meanwhile the page says the skipper could not be emailed.
+Accepted for sending is not proof that it arrived.
 
 An offer for *any boat* is emailed to the skippers who have a place left in an opening that fits it. When no skipper can
 be emailed (no opening fits, or the boat has no login and no contact email), the sailor is told so on the page, and the

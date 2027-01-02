@@ -1546,7 +1546,8 @@ export interface paths {
         /**
          * My Leave Boat
          * @description A regular crew member steps off the boat. Their request goes back to "available for any boat" (in the same
-         *     series, if they joined for one), so other skippers can pick them up, and the skipper is told.
+         *     series, if they joined for one), so other skippers can pick them up, and the skipper is told. This boat cannot take
+         *     that offer, or another they had open: only a new request puts them back.
          */
         post: operations["crew_api_my_leave_boat"];
         delete?: never;
@@ -1564,7 +1565,8 @@ export interface paths {
         };
         /**
          * My Season Races
-         * @description The coming races of the boat a season crew member is on, with their in/out for each.
+         * @description The coming races of the boat a season crew member is on, with their in/out for each, or "cancelled" where the boat
+         *     has pulled out.
          */
         get: operations["crew_api_my_season_races"];
         put?: never;
@@ -3241,6 +3243,11 @@ export interface components {
             /** Series Id */
             series_id?: number | null;
             /**
+             * Posting Key
+             * @default
+             */
+            posting_key: string;
+            /**
              * Acknowledged
              * @default false
              */
@@ -3441,6 +3448,11 @@ export interface components {
              * @default true
              */
             is_open: boolean;
+            /**
+             * Rev
+             * @default
+             */
+            rev: string;
         };
         /** RespondIn */
         RespondIn: {

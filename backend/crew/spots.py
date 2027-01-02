@@ -6,11 +6,12 @@ their place on the regular crew. People are matched by email address.
 """
 from datetime import date
 
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from racing.models import Race, Series
 
-from .models import BoatCrewInfo, CrewPosting, CrewRaceStatus, CrewSignup, CrewTargetSize
+from .models import (BoatCrewInfo, BoatEvent, BoatRaceChoice, CrewPosting, CrewRaceStatus, CrewSignup,
+                     CrewTargetSize)
 
 
 def person(su: CrewSignup) -> str:
@@ -39,19 +40,27 @@ def still_coming(prefix: str = "", today: date | None = None) -> Q:
 
 
 def live_openings(today: date | None = None):
-    """Openings a sailor could answer now, full ones included: open, for an active boat, and not in the past."""
+    """Openings a sailor could answer now, full ones included: open, for an active boat that is sailing it, and not in
+    the past."""
     return (CrewPosting.objects.filter(still_coming(today=today), is_open=True, removed=False, boat__active=True)
             .exclude(race__series__status=Series.Status.DRAFT)
+            .exclude(Exists(BoatRaceChoice.objects.filter(boat=OuterRef("boat"), race=OuterRef("race"), racing=False)))
+            .exclude(Exists(BoatEvent.objects.filter(boat=OuterRef("boat"), event=OuterRef("event"), entered=False)))
             .select_related("boat", "boat__default_fleet", "race", "race__series", "event"))
+
+
+def said_no(accepted, race_id, event_id, outs) -> set[str]:
+    """Regular crew who are out of this race or event. Their no holds however many times they joined the crew."""
+    return {person(s) for s in accepted if s.race_id is None and s.event_id is None and (s.id, race_id, event_id) in outs}
 
 
 def aboard(accepted, race_id, event_id, series_id, outs=frozenset()) -> tuple[list[CrewSignup], list[CrewSignup]]:
     """(crew for this race or event only, regular crew who are not out) from one boat's accepted sailors."""
     single = one_each(s for s in accepted if (race_id and s.race_id == race_id) or (event_id and s.event_id == event_id))
-    names = {person(s) for s in single}
+    not_regular = {person(s) for s in single} | said_no(accepted, race_id, event_id, outs)
     regular = one_each(s for s in accepted if s.race_id is None and s.event_id is None
-                       and (s.series_id is None or s.series_id == series_id) and (s.id, race_id, event_id) not in outs)
-    return single, [s for s in regular if person(s) not in names]
+                       and (s.series_id is None or s.series_id == series_id))
+    return single, [s for s in regular if person(s) not in not_regular]
 
 
 def outs_of(accepted) -> set[tuple]:
@@ -133,14 +142,13 @@ def filled(postings) -> dict[int, int]:
 
 
 def room_for(su: CrewSignup, boat) -> int | None:
-    """Places left on this boat for what the sailor asked about. None when the skipper has never said how many."""
+    """Places left on this boat in the one race or event the sailor asked about. None when the skipper has never said how
+    many. For regular crew see season.full_for, which looks at every race they would sail."""
     mine = list(CrewSignup.objects.filter(boat=boat, status="accepted"))
     postings = list(CrewPosting.objects.filter(boat=boat, race_id=su.race_id, event_id=su.event_id, removed=False))
-    single, regular = [], []
-    if su.race_id or su.event_id:
-        single, regular = aboard(mine, su.race_id, su.event_id, su.race.series_id if su.race_id else None, outs_of(mine))
-        if person(su) in {person(s) for s in regular}:
-            return None                                     # already counted as regular crew: no extra place needed
+    single, regular = aboard(mine, su.race_id, su.event_id, su.race.series_id if su.race_id else None, outs_of(mine))
+    if person(su) in {person(s) for s in regular}:
+        return None                                         # already counted as regular crew: no extra place needed
     own = [p for p in postings if p.id == su.posting_id] or [p for p in postings if p.is_open]
     if own:
         count = filled(own)
@@ -148,16 +156,14 @@ def room_for(su: CrewSignup, boat) -> int | None:
     info = BoatCrewInfo.objects.filter(boat=boat, crew_size__isnull=False).first()
     if info is None:
         return None
-    if su.race_id or su.event_id:
-        one_off = CrewTargetSize.objects.filter(boat=boat, race_id=su.race_id, event_id=su.event_id).first()
-        return (one_off.size if one_off else info.crew_size) - 1 - len(single) - len(regular)
-    return info.crew_size - 1 - len(one_each(s for s in mine if s.race_id is None and s.event_id is None
-                                             and s.series_id in (None, su.series_id)))
+    one_off = CrewTargetSize.objects.filter(boat=boat, race_id=su.race_id, event_id=su.event_id).first()
+    return (one_off.size if one_off else info.crew_size) - 1 - len(single) - len(regular)
 
 
 def matches(su: CrewSignup, p: CrewPosting) -> bool:
-    """Whether this opening is one the sailor offered for."""
-    if su.boat_id and su.boat_id != p.boat_id:
+    """Whether this opening is one the sailor offered for. An offer never fits a boat they chose to leave; to come back
+    they ask that boat themselves."""
+    if su.boat_id and su.boat_id != p.boat_id or not su.boat_id and p.boat_id in su.left_boats:
         return False
     if su.race_id:
         return p.race_id == su.race_id
@@ -169,8 +175,8 @@ def matches(su: CrewSignup, p: CrewPosting) -> bool:
 
 
 def openings_for(su: CrewSignup) -> list[CrewPosting]:
-    """Openings with a place left that this sailor offered for, soonest first. Not on a boat they chose to leave."""
-    found = [p for p in live_openings() if matches(su, p) and p.boat_id != su.left_boat_id]
+    """Openings with a place left that this sailor offered for, soonest first."""
+    found = [p for p in live_openings() if matches(su, p)]
     count = filled(found)
     found = [p for p in found if count[p.id] < p.spots]
     return sorted(found, key=lambda p: (p.race.date if p.race_id else p.event.date if p.event_id else date.max, p.id))

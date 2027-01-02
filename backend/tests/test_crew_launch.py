@@ -198,7 +198,8 @@ def test_the_warning_covers_requests_made_without_picking_an_opening(world, mail
     enter(world, size=2)
     c = signup(client(), boat_id=world["mine"].id, email="c@example.org").json()["id"]
     d = signup(client(), boat_id=world["mine"].id, email="d@example.org").json()["id"]
-    assert respond(sam, c).status_code == 200 and respond(sam, d).status_code == 409   # the season crew is full too
+    assert respond(sam, c).status_code == 409                                      # "a" has the one place in that race
+    assert respond(sam, c, over=True).status_code == 200 and respond(sam, d).status_code == 409   # the season crew is full too
 
 
 def test_one_person_takes_one_spot(world, mail):

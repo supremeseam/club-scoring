@@ -57,6 +57,9 @@ they stay on the list and can be marked in again, and *My sign-ups* tells them.
 | 4 | one reminder if still unanswered |
 | 3 | still unanswered: marked *out*, a spot is **opened to everyone**, the skipper is told |
 A **No** at any time does the same straight away. A later **Yes** takes the opened spot back if nobody has filled it.
+If it has been filled, the sailor stays *out* and is told so, the skipper gets one email, and the roster shows "out, would
+like to sail". Only the skipper can take them as one more: **Mark in** asks first, as Accept does. Marking in anyone who
+was out asks the same when the boat is full.
 Someone on the regular crew twice (for the season and for a series) is asked once, and one answer covers both, also if
 they join the second way after answering. What the sailor or the skipper said always counts before a missed deadline.
 If the skipper has closed or deleted that race's opening, no spot is opened; they are still told.
@@ -109,10 +112,11 @@ opening posted before they joined, for any race or for each race it names.
   nothing is sent: the form shows what the opening is now and asks again. If it has closed or filled, the same form lets
   them choose another boat or race, and sends nothing until they do. The whole season is only ever asked for by picking it,
   and the form says beside the button what is being asked for. What they typed stays until it is sent or they leave the page. A sailor's own old page
-  cannot withdraw them from a boat they have joined since.
+  cannot withdraw them from a boat they have joined since, and a skipper's cannot decline them there. A page loaded before
+  such checks existed cannot say what it showed, so for a sign-up that has changed boats it has to be reloaded first.
 - **Leaving a boat.** That boat can no longer see or accept the sailor's offer to crew elsewhere, however many boats its
   skipper manages. To come back, the sailor asks the boat again. Leaving ends every regular place on that boat, for the
-  season and for any series. A race they were accepted for by itself stays, and the email to the skipper names it.
+  season and for any series, and closes any request for one that the boat had not accepted. A race they were accepted for by itself stays, and the email to the skipper names it.
 - **Two places, one person.** Regular crew who withdraw a request for one race are out of that race too, and stay on the
   crew for the others. Being accepted for a race by itself counts before what they said as regular crew, on every screen
   and in every email. The reminder page and their race list say so, and a No there gives up both.
@@ -135,7 +139,8 @@ emailed.
 
 **When an email does not go.** If some crew could not be emailed about a race being off or back on, the skipper is told
 how many, and the boat's tab offers *Try again*, which reaches only those sailors. It goes away once they are told, or when
-the message is no longer true (the boat changed its mind, the sailor left, the race is over).
+the message is no longer true (the boat changed its mind, the sailor left, the race is over). While email is turned off,
+*Try again* says so and the list stays. A cancellation made while email is off is not put on the list.
 
 ## Other clubs' events
 The club website publishes the channel race calendar at `/schedule.json`. The race app reads it (nightly, and from the

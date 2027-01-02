@@ -25,7 +25,7 @@ export default function SeasonRaces({ signupId, rev, boat }: { signupId: number;
     }
   };
   const leave = async () => {
-    if (!window.confirm(`Leave ${boat}'s crew? This ends your place for the season and for any series. A race you were accepted for by itself stays: withdraw from that separately. You will be listed as available for other boats.`)) return;
+    if (!window.confirm(`Leave ${boat}'s crew? This ends your place for the season and for any series, and any request for one still waiting. A race you were accepted for by itself stays: withdraw from that separately. You will be listed as available for other boats.`)) return;
     try {
       await api(`/crew/my/signups/${signupId}/leave?rev=${rev ?? ""}`, { method: "POST" });
       toastOk("You left the crew. You're listed as available for other boats.");

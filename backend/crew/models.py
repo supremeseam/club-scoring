@@ -270,6 +270,7 @@ class CrewRaceStatus(models.Model):
         CREW = "crew"
         TIMEOUT = "timeout"
         ASKED = "asked"
+        WANTS = "wants"                                    # out, and would sail after all, but the place has been filled
 
     signup = models.ForeignKey(CrewSignup, on_delete=models.CASCADE, related_name="race_statuses")
     race = models.ForeignKey("racing.Race", null=True, blank=True, on_delete=models.CASCADE,

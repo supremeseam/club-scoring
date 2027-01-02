@@ -28,32 +28,38 @@ const toastTold = ({ notified, failed }: Told) => {
 export function UnsentNotices({ boat }: { boat: BoatRow }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [off, setOff] = useState("");                         // the site cannot send email at all just now
   if (!boat.unsent) return null;
   const retry = async () => {
     setBusy(true);
+    setOff("");
     try {
       const { notified, failed } = await api<Told>(`/crew/skipper/boats/${boat.id}/notices/retry`, { method: "POST" });
       if (failed) toastError(new Error(`${crewMembers(failed)} still could not be emailed. Please contact them another way.`));
       else toastOk(notified ? `${crewMembers(notified)} emailed.` : "Nobody is left to tell.");
       await refreshCrew(qc, boat.id);
-    } catch (e) { toastError(e); } finally { setBusy(false); }
+    } catch (e) { if (e instanceof ApiError && e.code === "mail_off") setOff(e.message); else toastError(e); } finally { setBusy(false); }
   };
   return (
     <Alert color="red" title={`${crewMembers(boat.unsent)} not told`}>
       <Text size="sm" mb="xs">You changed which races {boat.name} is sailing, and the email to {boat.unsent === 1 ? "one of your crew" : "some of your crew"} could not be sent. Try again, or contact them yourself.</Text>
+      {off && <Text size="sm" fw={600} mb="xs" role="status">{off}</Text>}
       <Button onClick={retry} loading={busy}>Try again</Button>
     </Alert>
   );
 }
 
-function RosterView({ boat }: { boat: BoatRow }) {
+export function RosterView({ boat }: { boat: BoatRow }) {
   const key = `/crew/skipper/boats/${boat.id}/roster`;
   const q = useGet<Roster>(key);
   const qc = useQueryClient();
-  const mark = async (signupId: number, target: string, status: "in" | "out") => {
+  const mark = async (signupId: number, target: string, status: "in" | "out", over = false) => {
     try {
-      await api(`/crew/skipper/signups/${signupId}/targets/${target}`, { method: "POST", body: { status, boat_id: boat.id } });
-    } catch (e) { toastError(e); }
+      await api(`/crew/skipper/signups/${signupId}/targets/${target}`, { method: "POST", body: { status, boat_id: boat.id, over } });
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === "opening_full")) toastError(e);
+      else if (window.confirm(`${e.message} Take them anyway, as one more aboard?`)) { await mark(signupId, target, status, true); return; }
+    }
     await refreshCrew(qc, boat.id);                             // after a refusal too: the sailor may have left
   };
   const setSize = async (target: string, size: number | null) => {
@@ -105,7 +111,7 @@ function RosterView({ boat }: { boat: BoatRow }) {
                     <Text size="sm">{name}</Text>
                     <Group gap="xs">
                       <Badge color={x.status === "in" ? "green" : x.status === "waiting" ? "yellow" : "red"} variant="light">
-                        {x.status === "waiting" ? "asked, no answer yet" : x.status === "out" && x.answered_by === "timeout" ? "out (no answer)" : x.status}
+                        {x.status === "waiting" ? "asked, no answer yet" : x.status === "out" && x.answered_by === "timeout" ? "out (no answer)" : x.status === "out" && x.answered_by === "wants" ? "out, would like to sail" : x.status}
                       </Badge>
                       <Button size="compact-xs" variant="default" onClick={() => mark(x.signup_id, race.key, x.status === "in" ? "out" : "in")}>
                         {x.status === "in" ? "Mark out" : "Mark in"}

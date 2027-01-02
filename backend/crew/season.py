@@ -17,7 +17,7 @@ from datetime import date, timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
+
 from django.utils import timezone
 
 from boats.models import Boat
@@ -334,13 +334,23 @@ def notify_crew_racing(boat: Boat, targets: list[Target], racing: bool, note: st
         if alerts.send_mail(su.email, subject, body):
             out["notified"] += 1
         else:
-            out["failed"] += 1
-            UnsentNotice.objects.bulk_create([UnsentNotice(boat=boat, signup=su, racing=racing, note=note.strip(), **t.filters) for t in mine])
+            out["failed"] += 1                                  # kept with every place it is about: it lasts as long as one does
+            UnsentNotice.objects.bulk_create([UnsentNotice(boat=boat, signup=s, racing=racing, note=note.strip(), **t.filters)
+                                              for t in mine for s in places if covers(s, t)])
     return out
 
 
-def unsent_notices(boat: Boat) -> dict[tuple, list[Target]]:
-    """Emails that did not go and are still true, as {(person, racing, note): what it is about}."""
+def share_notices(su: CrewSignup) -> None:
+    """Someone owed an email joined the crew another way: keep it with that place as well, in case the first one goes."""
+    owed = UnsentNotice.objects.filter(boat=su.boat, signup__email__iexact=su.email.strip()).select_related("race", "event")
+    had = {target_of(n).key for n in owed if n.signup_id == su.pk}
+    new = {target_of(n).key: n for n in owed if target_of(n).key not in had and covers(su, target_of(n))}
+    UnsentNotice.objects.bulk_create([UnsentNotice(boat=su.boat, signup=su, race=n.race, event=n.event, racing=n.racing, note=n.note)
+                                      for n in new.values()])
+
+
+def unsent_notices(boat: Boat) -> dict[tuple, dict[int, Target]]:
+    """Emails that did not go and are still true, as {(person, racing, note): {notice id: what it is about}}."""
     waiting = list(UnsentNotice.objects.filter(spots.still_coming(), boat=boat).select_related("signup", "race__series", "event"))
     if not waiting:
         return {}
@@ -350,18 +360,24 @@ def unsent_notices(boat: Boat) -> dict[tuple, list[Target]]:
         who, t = spots.person(n.signup), target_of(n)
         here = attendance([s for s in accepted if spots.person(s) == who], rows, t)
         if here and here[0] != "out" and is_sailing(boat, t) == n.racing:
-            out.setdefault((who, n.racing, n.note), []).append(t)
+            out.setdefault((who, n.racing, n.note), {})[n.pk] = t
     return out
 
 
 def retry_notices(boat: Boat) -> dict:
-    """Send those again, and nobody else's. Taken off the list first, so pressing twice does not send twice; an email that
-    fails again goes back on it."""
-    with transaction.atomic():
-        todo = unsent_notices(boat)
-        UnsentNotice.objects.filter(boat=boat).delete()
-    done = [notify_crew_racing(boat, targets, racing, note, only=who) for (who, racing, note), targets in todo.items()]
-    return {k: sum(d[k] for d in done) for k in ("notified", "failed")}
+    """Send those again, and nobody else's. Each is taken off the list just before it is sent, so pressing twice does not
+    send twice and stopping half way loses none of the rest; an email that fails again goes back on it."""
+    out = {"notified": 0, "failed": 0}
+    if not alerts.enabled():                                    # the page says so, and the list stays (skipper_retry_notices)
+        return out
+    for (who, racing, note), about in unsent_notices(boat).items():
+        with transaction.atomic():
+            here = UnsentNotice.objects.filter(pk__in=about)
+            left = {about[pk].key: about[pk] for pk in here.values_list("pk", flat=True)}
+            here.delete()
+        done = notify_crew_racing(boat, list(left.values()), racing, note, only=who)
+        out = {k: out[k] + done[k] for k in out}
+    return out
 
 
 # ---- links and email --------------------------------------------------------------------------------------------
@@ -549,19 +565,41 @@ def release_spot(su: CrewSignup, t: Target) -> bool:
     return True
 
 
+def place_filled(su: CrewSignup, t: Target, released: bool, asked_through: list[CrewPosting]) -> bool:
+    """Whether someone who was out has since been replaced, so that having them back is one more than the boat takes. Call
+    it in the transaction that saves the answer. False when the skipper never said how many.
+
+    With a crew size, that is the number. Without one, openings are: the one that offered their place (`released`), the
+    one they were accepted through, or else those open for this race."""
+    boat, (rid, eid) = su.boat, t.ids
+    postings = list(CrewPosting.objects.filter(boat=boat, removed=False, **t.filters))
+    taken = spots.filled(postings)
+
+    def left(ps):
+        return sum(max(0, p.spots - taken[p.id]) for p in ps)
+    own = [p for p in postings if p in asked_through]
+    if crew_size(boat):
+        accepted = list(CrewSignup.objects.filter(boat=boat, status="accepted"))
+        single, regular = spots.aboard(accepted, rid, eid, t.obj.series_id if rid else None, spots.outs_of(accepted))
+        return max(size_for(boat, t) - 1 - len(single) - len(regular), left(own)) <= 0
+    if released:
+        post = _auto_posting(boat, t)
+        if post is not None and post.removed:                   # deleted since: whoever came through it still has the place
+            return post.signups.filter(status="accepted").exclude(race_statuses__status="out").count() >= post.spots
+        return post is not None and left([post]) <= 0
+    offered = own or [p for p in postings if p.is_open]
+    return bool(offered) and left(offered) <= 0
+
+
 def take_back_spot(su: CrewSignup, t: Target) -> list[CrewSignup]:
-    """The sailor can sail after all: remove the spot we opened if nobody has taken it yet. Returns whose requests that
-    closed, for tell_opening_gone once the change is saved."""
+    """The sailor can sail after all: remove the spot we opened, which nobody has taken (place_filled). Returns whose
+    requests that closed, for tell_opening_gone once the change is saved."""
     if crew_size(su.boat):
         return []
     with transaction.atomic():
         post = _auto_posting(su.boat, t)
         if post is None or post.removed or post.spots < 1:
             return []
-        taken = CrewSignup.objects.filter(boat=su.boat, status="accepted").filter(
-            Q(posting=post) | Q(posting__isnull=True, **t.filters)).exclude(race_statuses__status="out").count()
-        if post.spots - 1 < taken:
-            return []                                            # already filled: the skipper decides what to do
         told = []
         if post.spots == 1 and not post.signups.exists():
             post.delete()
@@ -639,11 +677,18 @@ def tell_waiting_sailors() -> int:
     return told
 
 
-def answer(su: CrewSignup, t: Target, status: str, source: str) -> bool:
+class PlaceFilled(Exception):
+    """Someone who was out would sail after all, but their place has gone to someone else. They are still out."""
+
+
+def answer(su: CrewSignup, t: Target, status: str, source: str, over: bool = False) -> bool:
     """Record in/out. A regular sailor's "out" from the sailor or the deadline opens a spot; a later "in" takes it back.
     Someone on the regular crew twice (for the season and for a series) gives one answer for both. A deadline counts only
-    if the question is still open when it is recorded: False if it was not, and then nothing changes."""
-    text, gone = "", []
+    if the question is still open when it is recorded: False if it was not, and then nothing changes.
+
+    Coming back after being out needs a place. When it has been filled this raises PlaceFilled, and only the skipper can
+    take them as one more (`over`); the skipper is told once that they would like to."""
+    text, gone, refused = "", [], False
     with transaction.atomic():
         places = regular_places(su, t) if is_regular(su) else list(CrewSignup.objects.filter(pk=su.pk, boat=su.boat, status="accepted"))
         if not any(s.pk == su.pk for s in places):               # they left this boat a moment ago
@@ -653,18 +698,29 @@ def answer(su: CrewSignup, t: Target, status: str, source: str) -> bool:
         if source == "timeout" and (row is None or row.status != "waiting" or pulled_out(su.boat, t) or own):
             return False
         was, released = (row.status, row.released) if row else ("in", False)
+        filled = status == "in" and status_of(su, t) == "out" and place_filled(su, t, released, [s.posting for s in [su, *own] if s.posting])
+        refused = filled and not over
         if status == "out" and source in ("crew", "timeout") and is_regular(su):
             # their no covers a request for this race alone as well; its opening, if it had one, has the place back
             coming = status_of(su, t) != "out"
             back = [s.posting for s in own if s.posting and not s.posting.removed]
             own_places(su, t).update(status=CrewSignup.Status.WITHDRAWN)
+            opened = was == "out" and released
             if was != "out" and not released:                   # their regular place opens once, however often they say no
-                released = not back and release_spot(su, t)
+                released = opened = not back and release_spot(su, t)
             if coming:
                 text = (f"{su.name} cannot sail {_when(t)}{' (no answer to the reminder)' if source == 'timeout' else ''}."
-                        + (" A spot has been opened for other crew." if released or any(p.is_open for p in back) else ""))
+                        + (" A spot has been opened for other crew." if opened or any(p.is_open for p in back) else ""))
+        elif refused:
+            if source == "crew" and (row is None or row.source != "wants"):
+                status, source = "out", "wants"
+                text = (f"{su.name} can sail {_when(t)} after all, but their place has been filled, so they are still marked out. "
+                        "To take them as well, choose Mark in beside their name on the roster.")
+                places += own
+            else:
+                places = []                                     # the skipper knows already, or is being asked now
         else:
-            if status == "in" and released and not own:
+            if status == "in" and released and not own and not filled:
                 gone, released = take_back_spot(su, t), False
                 text = f"{su.name} can sail {_when(t)} after all. The opened spot was removed if nobody had taken it."
             places += own                                       # one answer, wherever it is looked up
@@ -674,6 +730,8 @@ def answer(su: CrewSignup, t: Target, status: str, source: str) -> bool:
     tell_opening_gone(gone)
     if text:
         tell_skipper(su, t, text)
+    if refused:
+        raise PlaceFilled
     return True
 
 

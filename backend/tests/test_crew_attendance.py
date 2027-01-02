@@ -64,7 +64,7 @@ def moved(week, mail):  # noqa: F811
     post(olly, week["other"], race_id=week["race"].id)
     assert call(ann, "post", f"/api/crew/my/signups/{su.id}/leave").status_code == 200
     week["left"] = opened(week["old_link"])
-    assert respond(olly, su.id).status_code == 200
+    assert respond(olly, su.id, boat_id=week["other"].id).status_code == 200
     mail.clear()
     return week
 
@@ -298,8 +298,8 @@ def test_withdrawing_the_one_race_leaves_an_earlier_no_as_it_was(both, mail):
 
 
 # ---- marking someone out who was accepted for one race -------------------------------------------------------------------------
-def mark(sam, su, t, status):
-    return call(sam, "post", f"/api/crew/skipper/signups/{su.id}/targets/{t.key}", {"status": status, "boat_id": su.boat_id})
+def mark(sam, su, t, status, **more):
+    return call(sam, "post", f"/api/crew/skipper/signups/{su.id}/targets/{t.key}", {"status": status, "boat_id": su.boat_id, **more})
 
 
 @pytest.mark.parametrize("through", ["an automatic opening", "a posted opening", "no opening"])
@@ -328,7 +328,8 @@ def test_marking_a_one_race_sailor_out_frees_their_place(week, mail, through):
     assert my_signups(ann)[su.id]["marked_out"] is True and u                                # the sailor can see it
     bob = signup(client(), email="bob@example.org", race_id=week["race"].id, boat_id=m.id).json()["id"]
     assert respond(sam, bob).status_code == 200 and board_spots() == {}                      # and the place can be given away
-    assert mark(sam, su, t, "in").status_code == 200 and race_row(sam, week, t)["in_count"] == 2 and board_spots() == {}
+    assert mark(sam, su, t, "in").json()["code"] == "opening_full" and race_row(sam, week, t)["in_count"] == 1
+    assert mark(sam, su, t, "in", over=True).status_code == 200 and race_row(sam, week, t)["in_count"] == 2 and board_spots() == {}
 
 
 def test_accepting_someone_again_puts_them_back_in(week, mail):

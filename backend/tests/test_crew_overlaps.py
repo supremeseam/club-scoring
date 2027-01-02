@@ -176,7 +176,7 @@ def test_an_old_page_does_not_take_a_sailor_off_another_boat(week, mail):
     old = call(ann, "get", "/api/crew/my/signups").json()[0]["rev"]
     post(olly, week["other"], race_id=week["race"].id)
     call(ann, "post", f"/api/crew/my/signups/{su.id}/leave?rev={old}")
-    assert respond(olly, su.id).status_code == 200
+    assert respond(olly, su.id, boat_id=week["other"].id).status_code == 200
     mail.clear()
     for what in ("leave", "withdraw"):
         r = call(ann, "post", f"/api/crew/my/signups/{su.id}/{what}?rev={old}")

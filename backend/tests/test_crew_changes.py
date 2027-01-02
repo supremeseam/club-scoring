@@ -281,7 +281,7 @@ def test_a_boat_cannot_take_back_someone_who_left_it(world, mail, by_series):
     assert respond(sam, su.id, boat_id=world["mine"].id).status_code == 422
     fresh = signup(client(), boat_id=world["mine"].id, race_id=world["race"].id)            # their own idea: welcome back
     assert fresh.status_code == 200 and respond(sam, fresh.json()["id"]).status_code == 200
-    assert respond(sam, su.id).status_code == 200 and CrewSignup.objects.get(pk=su.id).boat == world["other"]
+    assert respond(sam, su.id, boat_id=world["other"].id).status_code == 200 and CrewSignup.objects.get(pk=su.id).boat == world["other"]
 
 
 def test_every_boat_a_sailor_left_is_remembered(world, mail):
@@ -292,8 +292,9 @@ def test_every_boat_a_sailor_left_is_remembered(world, mail):
     for s, boat in ((sam, world["mine"]), (olly, world["other"])):
         post(s, boat, race_id=world["race"].id, spots=3)
     assert call(c, "post", f"/api/crew/my/signups/{su.id}/leave").status_code == 200
-    assert respond(olly, su.id).status_code == 200
-    assert call(c, "post", f"/api/crew/my/signups/{su.id}/leave").status_code == 200
+    assert respond(olly, su.id, boat_id=world["other"].id).status_code == 200
+    rev = next(x["rev"] for x in call(c, "get", "/api/crew/my/signups").json() if x["id"] == su.id)
+    assert call(c, "post", f"/api/crew/my/signups/{su.id}/leave?rev={rev}").status_code == 200
     for s in (sam, olly):                                                                   # nor by an older offer of theirs
         assert call(s, "get", "/api/crew/skipper/signups").json() == []
         assert [respond(s, pk).status_code for pk in (su.id, offer.id)] == [404, 404]

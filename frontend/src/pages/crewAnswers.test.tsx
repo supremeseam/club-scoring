@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { ApiError } from "../api/client";
 import type { Posting } from "../lib/crew";
-import { EventEntries, UnsentNotices } from "./crew/SkipperHome";
+import { EventEntries, RosterView, UnsentNotices } from "./crew/SkipperHome";
 import SeasonRaces from "./crew/SeasonRaces";
 import { SignupModal } from "./public/CrewBoard";
 import CrewRsvp from "./public/CrewRsvp";
@@ -151,6 +151,41 @@ describe("answering for a race", () => {
   });
 });
 
+describe("a place that has been given away", () => {
+  const full = new ApiError(409, "Alba has filled your place for Race 1.", "boat_full");
+
+  it("says so on the reminder page, not that the race is off, and still lets them answer", async () => {
+    api.mockImplementation(async (path: string) => {
+      if (path === "/crew/rsvp/answer") throw full;
+      return { name: "Ann", boat: "Alba", label: "Race 1", date: "2027-01-08", status: "out", separate: false };
+    });
+    await show(<CrewRsvp />, "/crew/rsvp?s=3&r=race-1&t=abc");
+    await click(button("Yes, I can sail"));
+    expect(document.body.textContent).toContain("Alba has filled your place for Race 1.");
+    expect(document.body.textContent).not.toContain("not sailing");
+    expect(document.body.textContent).not.toContain("You are in");
+    expect(button("Yes, I can sail")).toBeTruthy();
+  });
+
+  it("asks the skipper before taking one more aboard, as Accept does", async () => {
+    const boat = { id: 1, name: "Alba", sail_number: "12", design: "", postings: [],
+      info: { notes: "", contact_name: "", contact_email: "", contact_phone: "", contact_preference: "app" as const, crew_size: 2 } };
+    answers["/crew/skipper/boats/1/roster"] = { crew: [{ signup_id: 3, name: "Ann", email: "", phone: "", experience: "", kind: "season", race: "" }],
+      races: [{ key: "race-1", kind: "race", label: "Race 1", date: "", in_count: 1, size: 2, usual_size: 2, crew: [{ signup_id: 3, status: "out", answered_by: "wants" }], openings: [] }] };
+    const ask = vi.fn(() => false);
+    vi.stubGlobal("confirm", ask);
+    api.mockImplementation(async (_: string, o: { body: { over?: boolean } }) => { if (!o.body.over) throw new ApiError(409, "Alba has no spot left for Race 1.", "opening_full"); });
+    await show(<RosterView boat={boat} />);
+    expect(document.body.textContent).toContain("out, would like to sail");
+    await click(button("Mark in"));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(api).toHaveBeenCalledTimes(1);                                     // the skipper said no
+    ask.mockReturnValue(true);
+    await click(button("Mark in"));
+    expect(api.mock.calls.at(-1)![1].body).toEqual({ status: "in", boat_id: 1, over: true });
+  });
+});
+
 describe("cancellation emails that did not go", () => {
   const boat = { id: 1, name: "Alba", sail_number: "12", design: "", postings: [], unsent: 2,
     info: { notes: "", contact_name: "", contact_email: "", contact_phone: "", contact_preference: "app" as const, crew_size: null } };
@@ -169,5 +204,13 @@ describe("cancellation emails that did not go", () => {
     api.mockResolvedValue({ notified: 2, failed: 0 });
     await click(button("Try again"));
     expect(api).toHaveBeenCalledWith("/crew/skipper/boats/1/notices/retry", { method: "POST" });
+  });
+
+  it("keeps the notice and says why when email is off", async () => {
+    await show(<UnsentNotices boat={boat} />);
+    api.mockRejectedValue(new ApiError(409, "Email is turned off at the moment.", "mail_off"));
+    await click(button("Try again"));
+    expect(document.querySelector("[role=alert]")!.textContent).toContain("Email is turned off at the moment.");
+    expect(button("Try again").disabled).toBe(false);
   });
 });

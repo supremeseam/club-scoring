@@ -15,6 +15,7 @@ export default function CrewRsvp() {
   const [info, setInfo] = useState<Info | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [left, setLeft] = useState("");                        // the question was from a boat they are no longer crewing for
+  const [filled, setFilled] = useState("");                    // they would sail after all, but someone has taken the place
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -33,11 +34,13 @@ export default function CrewRsvp() {
 
   const answer = async (status: "in" | "out") => {
     setBusy(true);
+    setFilled("");
     try {
       await api("/crew/rsvp/answer", { method: "POST", body: { ...body, status } });
       setInfo((i) => (i ? { ...i, status, separate: i.separate && status === "in" } : i));
     } catch (e) {
       if (hasLeft(e)) setLeft(e.message);
+      else if (e instanceof ApiError && e.code === "boat_full") { setFilled(e.message); setInfo((i) => (i ? { ...i, status: "out" } : i)); }
       else if (e instanceof ApiError && e.status === 409) setInfo((i) => (i ? { ...i, status: "cancelled" } : i));   // the boat pulled out meanwhile
       else setState("failed");
     } finally {
@@ -72,7 +75,8 @@ export default function CrewRsvp() {
       <Text>{info.name}, {info.boat} is racing <b>{info.label}</b>.</Text>
       {info.separate && <Text>You were also accepted for this race by itself. Answering No gives up both, so the skipper will not count on you.</Text>}
       {info.status === "in" && <Alert color="green" title="You are in">The skipper is counting on you. Changed your mind? Say so below.</Alert>}
-      {info.status === "out" && <Alert color="gray" title="You are out">Your spot has been opened to other sailors. If you can sail after all, tell us below and we will take it back if nobody has filled it.</Alert>}
+      {filled && <Alert color="yellow" title="Your place has been filled">{filled}</Alert>}
+      {info.status === "out" && !filled && <Alert color="gray" title="You are out">Your spot has been opened to other sailors. If you can sail after all, tell us below and we will take it back if nobody has filled it.</Alert>}
       {info.status === "waiting" && <Text c="dimmed">We have not heard from you yet. Please answer so the skipper knows.</Text>}
       <Group>
         <Button color="green" loading={busy} disabled={info.status === "in"} onClick={() => answer("in")}>Yes, I can sail</Button>

@@ -100,7 +100,7 @@ def answers(accepted) -> dict[tuple, CrewRaceStatus]:
 
 
 def _weight(row: CrewRaceStatus):
-    return (row.source in ("crew", "skipper"), row.source == "timeout", row.updated_at)
+    return (row.source in ("crew", "skipper", "wants"), row.source == "timeout", row.updated_at)
 
 
 def outs_of(accepted) -> set[tuple]:

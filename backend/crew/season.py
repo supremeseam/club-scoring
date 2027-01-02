@@ -25,7 +25,7 @@ from racing.models import Race, Series, SeriesEntry
 
 from . import alerts, spots
 from .models import (BoatCrewInfo, BoatEvent, BoatRaceChoice, CrewPosting, CrewRaceStatus, CrewSignup,
-                     CrewTargetSize, OutsideEvent)
+                     CrewTargetSize, OutsideEvent, UnsentNotice)
 
 log = logging.getLogger(__name__)
 ASK_DAYS, NUDGE_DAYS, DEADLINE_DAYS = 7, 4, 3
@@ -111,6 +111,29 @@ def targets_for(boat: Boat, limit: int | None = SHOWN) -> list[Target]:
     return out[:limit]
 
 
+def is_sailing(boat: Boat, t: Target) -> bool:
+    races, events, _ = sailing(boat)
+    return t.obj.pk in (races if t.kind == "race" else events)
+
+
+def hold(boat: Boat, closing: Target | None = None) -> None:
+    """Ending recruitment is not pulling out. Write down that the boat is sailing whatever only an opening or an accepted
+    sailor says it is, if anyone is counting on it, so that it stays when that goes. Called before openings and crew
+    change, and hourly. `closing`: an opening being closed, whose race stays even with nobody aboard yet."""
+    _, _, entered = sailing(boat)
+    said = {("race", pk) for pk in BoatRaceChoice.objects.filter(boat=boat).values_list("race_id", flat=True)}
+    said |= {("event", pk) for pk in BoatEvent.objects.filter(boat=boat).values_list("event_id", flat=True)}
+    implied = [t for t in targets_for(boat, limit=None)
+               if (t.kind, t.obj.pk) not in said and not (t.kind == "race" and t.obj.series_id in entered)]
+    if not implied:
+        return
+    accepted = list(CrewSignup.objects.filter(boat=boat, status="accepted"))
+    outs = spots.outs_of(accepted)
+    for t in implied:
+        if t == closing or any(spots.aboard(accepted, *t.ids, t.obj.series_id if t.kind == "race" else None, outs)):
+            _choose(boat, t, True, False)
+
+
 def target_of(x) -> Target | None:
     """The race or event an opening or sign-up is for. None for the whole season or a series."""
     return Target("race", x.race) if x.race_id else Target("event", x.event) if x.event_id else None
@@ -190,10 +213,29 @@ def asked_for(su: CrewSignup, t: Target) -> bool:
     return (t.kind == "race" and su.race_id == t.obj.pk) or (t.kind == "event" and su.event_id == t.obj.pk)
 
 
+def places_of(su: CrewSignup) -> list[CrewSignup]:
+    """Every way the same person is on this boat's crew."""
+    return list(CrewSignup.objects.filter(boat=su.boat, status="accepted", email__iexact=su.email.strip()).select_related("boat"))
+
+
+def attendance(places: list[CrewSignup], rows: dict, t: Target) -> tuple[str, bool] | None:
+    """(in, out or waiting; whether they were accepted for this one by itself) for one person. None if they are not on the
+    crew for it. The one rule behind the roster, the reminder, the sailor's own list and the emails: being accepted for a
+    race by itself speaks for them before the regular crew. `rows` is spots.answers."""
+    place = next(iter(sorted((s for s in places if covers(s, t)), key=is_regular)), None)
+    if place is None:
+        return None
+    row = rows.get((place.pk, *t.ids))
+    return row.status if row else "in", not is_regular(place)
+
+
+def standing(su: CrewSignup, t: Target) -> tuple[str, bool]:
+    places = places_of(su)
+    return attendance(places, spots.answers(places), t) or ("in", False)
+
+
 def status_of(su: CrewSignup, t: Target) -> str:
-    """in, out or waiting: the same however many ways this person is on the boat's regular crew (spots.answers)."""
-    row = spots.answers(regular_places(su, t) if is_regular(su) else [su]).get((su.pk, *t.ids))
-    return row.status if row else "in"
+    return standing(su, t)[0]
 
 
 def share_answers(su: CrewSignup) -> None:
@@ -235,8 +277,8 @@ def set_sailing(boat: Boat, targets: list[Target], on: bool, note: str = "") -> 
                 CrewPosting.objects.filter(boat=boat, is_open=True, **t.filters).update(is_open=False)
         sync_openings(boat)
     # an event ticked for the first time is news to nobody: only one the crew were told was off
-    emailed = notify_crew_racing(boat, [t for t in changed if t.kind == "race" or not on or t in back], on, note)
-    return {"changed": len(changed), "notified": emailed}
+    told = notify_crew_racing(boat, [t for t in changed if t.kind == "race" or not on or t in back], on, note) if changed else {"notified": 0, "failed": 0}
+    return {"changed": len(changed), **told}
 
 
 def set_racing(boat: Boat, races: list[Race], racing: bool, note: str = "") -> dict:
@@ -261,23 +303,23 @@ def sail_after_all(boat: Boat, t: Target | None) -> bool:
     return True
 
 
-def notify_crew_racing(boat: Boat, targets: list[Target], racing: bool, note: str = "") -> int:
+def notify_crew_racing(boat: Boat, targets: list[Target], racing: bool, note: str = "", only: str = "") -> dict:
     """Tell the crew who were counting on these races that the boat is not racing them (or is, after all): one email per
-    person, however many ways they are on the crew."""
+    person, however many ways they are on the crew. Returns how many were emailed and how many could not be, whom
+    retry_notices can try again (`only` one person, then)."""
+    out = {"notified": 0, "failed": 0}
+    if not only:                                                # whatever was still to be said about these is out of date
+        for t in targets:
+            UnsentNotice.objects.filter(boat=boat, **t.filters).delete()
     if not targets or not alerts.enabled():
-        return 0
+        return out
     accepted = list(CrewSignup.objects.filter(boat=boat, status="accepted").order_by("id"))
     rows = spots.answers(accepted)
-
-    def counting_on(places, t):
-        """Whether they meant to sail it. Being accepted for this race alone speaks for them before the regular crew."""
-        places = sorted((s for s in places if covers(s, t)), key=is_regular)
-        row = rows.get((places[0].pk, *t.ids)) if places else None
-        return bool(places) and (row is None or row.status != "out")
-    sent = 0
     for su in spots.one_each(accepted):
+        if only and spots.person(su) != only:
+            continue
         places = [s for s in accepted if spots.person(s) == spots.person(su)]
-        mine = [t for t in targets if counting_on(places, t)]
+        mine = [t for t in targets if (attendance(places, rows, t) or ("out",))[0] != "out"]
         if not mine:
             continue
         lines = "\n".join(f"  - {t.label.rsplit(' (', 1)[0]}, {t.date:%A %B %d}" for t in sorted(mine, key=lambda t: t.date))
@@ -290,22 +332,60 @@ def notify_crew_racing(boat: Boat, targets: list[Target], racing: bool, note: st
             body += f"\nNote from the skipper: {note.strip()}\n"
         body += "\nNothing else to do. Your place on the crew for other races is unchanged.\n"
         if alerts.send_mail(su.email, subject, body):
-            sent += 1
-    return sent
+            out["notified"] += 1
+        else:
+            out["failed"] += 1
+            UnsentNotice.objects.bulk_create([UnsentNotice(boat=boat, signup=su, racing=racing, note=note.strip(), **t.filters) for t in mine])
+    return out
+
+
+def unsent_notices(boat: Boat) -> dict[tuple, list[Target]]:
+    """Emails that did not go and are still true, as {(person, racing, note): what it is about}."""
+    waiting = list(UnsentNotice.objects.filter(spots.still_coming(), boat=boat).select_related("signup", "race__series", "event"))
+    if not waiting:
+        return {}
+    accepted = list(CrewSignup.objects.filter(boat=boat, status="accepted"))
+    rows, out = spots.answers(accepted), {}
+    for n in waiting:
+        who, t = spots.person(n.signup), target_of(n)
+        here = attendance([s for s in accepted if spots.person(s) == who], rows, t)
+        if here and here[0] != "out" and is_sailing(boat, t) == n.racing:
+            out.setdefault((who, n.racing, n.note), []).append(t)
+    return out
+
+
+def retry_notices(boat: Boat) -> dict:
+    """Send those again, and nobody else's. Taken off the list first, so pressing twice does not send twice; an email that
+    fails again goes back on it."""
+    with transaction.atomic():
+        todo = unsent_notices(boat)
+        UnsentNotice.objects.filter(boat=boat).delete()
+    done = [notify_crew_racing(boat, targets, racing, note, only=who) for (who, racing, note), targets in todo.items()]
+    return {k: sum(d[k] for d in done) for k in ("notified", "failed")}
 
 
 # ---- links and email --------------------------------------------------------------------------------------------
-def rsvp_token(signup_id: int, key: str) -> str:
-    msg = f"crew-rsvp:{signup_id}:{key}".encode()
+def rsvp_token(signup_id: int, key: str, boat_id: int | None = None) -> str:
+    """Signs a reminder link for one sailor, race and boat. Without the boat: as links were made before, see rsvp_check."""
+    msg = f"crew-rsvp:{signup_id}:{key}{f':{boat_id}' if boat_id else ''}".encode()
     return hmac.new(settings.SECRET_KEY.encode(), msg, hashlib.sha256).hexdigest()[:40]
 
 
-def rsvp_ok(signup_id: int, key: str, token: str) -> bool:
-    return hmac.compare_digest(rsvp_token(signup_id, key), token or "")
+def rsvp_check(su: CrewSignup, key: str, token: str) -> str:
+    """"ok", "left" when the link was for a boat they have since left (the same sign-up can be on another boat by now), or
+    "" when it is not a link we made. A boat they left cannot take the sign-up back, so the boat says which assignment it
+    was. An older link names no boat: it is good only while the sign-up has never moved."""
+    def made_for(boat_id):
+        return hmac.compare_digest(rsvp_token(su.pk, key, boat_id), token or "")
+    if su.boat_id and made_for(su.boat_id):
+        return "ok"
+    if made_for(None):
+        return "left" if su.left_boats or not su.boat_id else "ok"
+    return "left" if any(made_for(b) for b in su.left_boats) else ""
 
 
 def rsvp_link(su: CrewSignup, t: Target) -> str:
-    return f"{settings.PUBLIC_URL}/crew/rsvp?s={su.pk}&r={t.key}&t={rsvp_token(su.pk, t.key)}"
+    return f"{settings.PUBLIC_URL}/crew/rsvp?s={su.pk}&r={t.key}&t={rsvp_token(su.pk, t.key, su.boat_id)}"
 
 
 def skipper_email(boat: Boat) -> str:
@@ -479,7 +559,7 @@ def take_back_spot(su: CrewSignup, t: Target) -> list[CrewSignup]:
         if post is None or post.removed or post.spots < 1:
             return []
         taken = CrewSignup.objects.filter(boat=su.boat, status="accepted").filter(
-            Q(posting=post) | Q(posting__isnull=True, **t.filters)).count()
+            Q(posting=post) | Q(posting__isnull=True, **t.filters)).exclude(race_statuses__status="out").count()
         if post.spots - 1 < taken:
             return []                                            # already filled: the skipper decides what to do
         told = []
@@ -518,6 +598,7 @@ def remove_opening(post: CrewPosting) -> list[CrewSignup]:
     """Delete an opening as far as anyone can see. The row stays, so accepted crew keep their place, race and role. Returns
     whose requests that closed, for tell_opening_gone once the change is saved."""
     with transaction.atomic():
+        hold(post.boat)
         post.is_open, post.closed_by_skipper, post.removed = False, True, True
         post.save(update_fields=["is_open", "closed_by_skipper", "removed"])
         waiting = close_requests(post)
@@ -564,23 +645,29 @@ def answer(su: CrewSignup, t: Target, status: str, source: str) -> bool:
     if the question is still open when it is recorded: False if it was not, and then nothing changes."""
     text, gone = "", []
     with transaction.atomic():
-        places = regular_places(su, t) if is_regular(su) else [su]
-        if not any(s.pk == su.pk for s in places):               # they left the crew a moment ago
+        places = regular_places(su, t) if is_regular(su) else list(CrewSignup.objects.filter(pk=su.pk, boat=su.boat, status="accepted"))
+        if not any(s.pk == su.pk for s in places):               # they left this boat a moment ago
             return False
         row = spots.answers(places).get((su.pk, *t.ids))
-        if source == "timeout" and (row is None or row.status != "waiting" or pulled_out(su.boat, t) or own_places(su, t).exists()):
+        own = list(own_places(su, t).select_related("posting")) if is_regular(su) else []
+        if source == "timeout" and (row is None or row.status != "waiting" or pulled_out(su.boat, t) or own):
             return False
         was, released = (row.status, row.released) if row else ("in", False)
-        if status == "out" and source in ("crew", "timeout") and is_regular(su) and was != "out" and not released:
+        if status == "out" and source in ("crew", "timeout") and is_regular(su):
             # their no covers a request for this race alone as well; its opening, if it had one, has the place back
-            back = [s.posting for s in own_places(su, t).select_related("posting") if s.posting and not s.posting.removed]
+            coming = status_of(su, t) != "out"
+            back = [s.posting for s in own if s.posting and not s.posting.removed]
             own_places(su, t).update(status=CrewSignup.Status.WITHDRAWN)
-            released = not back and release_spot(su, t)
-            text = (f"{su.name} cannot sail {_when(t)}{' (no answer to the reminder)' if source == 'timeout' else ''}."
-                    + (" A spot has been opened for other crew." if released or any(p.is_open for p in back) else ""))
-        elif status == "in" and released:
-            gone, released = take_back_spot(su, t), False
-            text = f"{su.name} can sail {_when(t)} after all. The opened spot was removed if nobody had taken it."
+            if was != "out" and not released:                   # their regular place opens once, however often they say no
+                released = not back and release_spot(su, t)
+            if coming:
+                text = (f"{su.name} cannot sail {_when(t)}{' (no answer to the reminder)' if source == 'timeout' else ''}."
+                        + (" A spot has been opened for other crew." if released or any(p.is_open for p in back) else ""))
+        else:
+            if status == "in" and released and not own:
+                gone, released = take_back_spot(su, t), False
+                text = f"{su.name} can sail {_when(t)} after all. The opened spot was removed if nobody had taken it."
+            places += own                                       # one answer, wherever it is looked up
         for place in places:
             CrewRaceStatus.objects.update_or_create(signup=place, **t.filters, defaults={"status": status, "source": source, "released": released})
         sync_openings(su.boat)
@@ -616,6 +703,8 @@ def run_reminders(today: date | None = None) -> dict:
     """The scheduled job. Safe to run as often as you like: every step happens once per person, boat and race."""
     today = today or date.today()
     counts = {"asked": 0, "nudged": 0, "released": 0}
+    for boat in Boat.objects.filter(crew_signups__status="accepted").distinct():
+        hold(boat)
     for boat in Boat.objects.filter(crew_info__crew_size__isnull=False).distinct():
         sync_openings(boat)                                      # posts spots as races come within the window
     if not alerts.enabled():

@@ -42,6 +42,7 @@ export default function MySignups() {
                       <Badge color={STATUS_COLOR[s.status]}>{s.status}</Badge>
                     </Group>
                     {s.status !== "withdrawn" && s.status !== "declined" && <CalledOff off={s.called_off} boat={s.boat} />}
+                    {s.marked_out && <Text size="sm">The skipper has marked you out of this one. Ask them if that is a surprise.</Text>}
                     {s.skipper_contact && (
                       <Text size="sm">Skipper: {[s.skipper_contact.name, s.skipper_contact.email, s.skipper_contact.phone, s.skipper_contact.note].filter(Boolean).join(" - ")}</Text>
                     )}

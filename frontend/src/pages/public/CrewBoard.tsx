@@ -11,7 +11,7 @@ import { useSite } from "../../components/Brand";
 import { Query, toastError, toastOk } from "../../components/bits";
 import { STATUS_COLOR, type Board, type Options, type Posting, type SignupSent, type SignupStatus } from "../../lib/crew";
 
-type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_id?: number; series_id?: number; label: string; posting?: Posting };
+type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_id?: number; series_id?: number; label: string; posting?: Posting; season?: boolean };
 
 function AlertSignup() {
   const opts = useGet<Options>("/crew/options");
@@ -85,18 +85,20 @@ function Asked({ boat, race, role }: { boat: string; race: string; role: string 
   );
 }
 
+const SEASON = "season";                                      // every race: picked, never what an empty box turns into
 type Typed = { name: string; email: string; phone: string; experience: string; message: string; website: string };
 
 /** `kept` holds what was typed while the page is open, so closing the form to look at the board again loses nothing. */
 export function SignupModal({ target: first, onClose, kept }: { target: Target; onClose: () => void; kept?: React.MutableRefObject<Typed | null> }) {
   const [target, setTarget] = useState(first);               // moves on when the opening changed while the form was open
   const [changed, setChanged] = useState(false);
+  const [gone, setGone] = useState(false);                   // the opening went while the form was open
   const { user } = useAuth();
   const opts = useGet<Options>("/crew/options");
   const qc = useQueryClient();
   const [boat, setBoat] = useState<string | null>(target.boat_id ? String(target.boat_id) : null);
   const seriesLocked = !!target.series_id;
-  const [race, setRace] = useState<string | null>(target.race_id ? `race-${target.race_id}` : target.event_id ? `event-${target.event_id}` : null);
+  const [race, setRace] = useState<string | null>(target.race_id ? `race-${target.race_id}` : target.event_id ? `event-${target.event_id}` : target.season ? SEASON : null);
   // Signed in: start with the name and email on the account (still editable).
   const myName = user && user.display_name !== user.email && user.display_name !== user.username ? user.display_name : "";
   const [f, setF] = useState<Typed>(kept?.current ?? { name: myName, email: user?.email ?? "", phone: "", experience: "", message: "", website: "" });
@@ -118,15 +120,21 @@ export function SignupModal({ target: first, onClose, kept }: { target: Target; 
    *  itself. If it has gone, the same form offers the boat and race to choose from. */
   const catchUp = async () => {
     await qc.invalidateQueries({ queryKey: ["/crew/board"] });
-    const on = qc.getQueryData<Board>(["/crew/board"])?.boats.find((b) => b.postings.some((p) => p.id === target.posting_id));
+    const board = qc.getQueryState<Board>(["/crew/board"]);
+    const stale = board?.status === "error" || board?.fetchStatus === "paused";            // not loaded again: do not trust the old one
+    const on = stale ? undefined : board?.data?.boats.find((b) => b.postings.some((p) => p.id === target.posting_id));
     const now = on?.postings.find((p) => p.id === target.posting_id);
     setChanged(!!now);
+    setGone(!now);
     setTarget(now ? { ...target, posting: now, race_id: now.race_id ?? undefined, event_id: now.event_id ?? undefined } : { label: target.label });
     setRace(now?.race_id ? `race-${now.race_id}` : now?.event_id ? `event-${now.event_id}` : null);
-    return now ? " Look at what it is now, above. If that suits you, send your request again." : " Your details are still here: choose a boat and race above, or close this to see the board.";
+    return now ? " Look at what it is now, above. If that suits you, send your request again." : `${stale ? " The board could not be loaded again." : ""} Your details are still here. Choose what to ask for instead just above, or close this to see the board.`;
   };
+  // A boat with no race means the whole season, which is a lot to ask for by accident: it has to be picked.
+  const undecided = !locked && !seriesLocked && !!boat && !race;
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (undecided || busy) return;                            // Enter in a field gets here too
     setBusy(true);
     setError(null);
     try {
@@ -148,6 +156,22 @@ export function SignupModal({ target: first, onClose, kept }: { target: Target; 
       setBusy(false);
     }
   };
+  const o = opts.data;
+  const raceName = race === SEASON ? "every race this season"
+    : race ? [...(o?.races ?? []).map((r) => ({ key: `race-${r.id}`, label: r.label })), ...(o?.events ?? []).map((e) => ({ key: `event-${e.id}`, label: e.label }))].find((r) => r.key === race)?.label ?? "the race above"
+    : "any race";
+  const scope = locked ? [target.label, target.posting?.race || "any race this season", target.posting?.role || "Crew"].join(", ")
+    : seriesLocked ? `${target.label}, every race in the series`
+    : `${boat ? o?.crew_boats.find((b) => String(b.id) === boat)?.name ?? target.label : "any boat"}, ${raceName}`;
+  const picker = !locked && !seriesLocked && (
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <Select label="Boat" description="Leave empty to offer to crew on any boat" clearable searchable value={boat} onChange={(x) => { setBoat(x); if (!x && race === SEASON) setRace(null); }}
+          data={(opts.data?.crew_boats ?? []).map((b) => ({ value: String(b.id), label: `${b.name} (${b.sail_number})` }))} />
+        <Select label="Race" description={boat ? "Pick one, or every race this season. You can say no to individual races later." : "Leave empty for any race"} clearable searchable value={race} onChange={setRace}
+          data={[...(boat ? [{ value: SEASON, label: "Every race this season" }] : []), { group: "Our races", items: (opts.data?.races ?? []).map((r) => ({ value: `race-${r.id}`, label: r.label })) },
+                 { group: "Other clubs' events", items: (opts.data?.events ?? []).map((e) => ({ value: `event-${e.id}`, label: e.label })) }]} />
+      </SimpleGrid>
+  );
   return (
     <Modal opened onClose={onClose} title={`Crew sign-up: ${target.label}`} size="lg" className="crew-page" closeButtonProps={{ "aria-label": "Close" }}>
       {sent ? (
@@ -170,15 +194,7 @@ export function SignupModal({ target: first, onClose, kept }: { target: Target; 
               </Card>
             )}
             {seriesLocked && <Text size="sm">You'll be regular crew on {target.label} for the whole series. You can say no to individual races later.</Text>}
-            {!locked && !seriesLocked && (
-              <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                <Select label="Boat" description="Leave empty to offer to crew on any boat" clearable searchable value={boat} onChange={setBoat}
-                  data={(opts.data?.crew_boats ?? []).map((b) => ({ value: String(b.id), label: `${b.name} (${b.sail_number})` }))} />
-                <Select label="Race" description={boat ? "Leave empty to crew for the whole season. You can say no to individual races later." : "Leave empty for any race"} clearable searchable value={race} onChange={setRace}
-                  data={[{ group: "Our races", items: (opts.data?.races ?? []).map((r) => ({ value: `race-${r.id}`, label: r.label })) },
-                         { group: "Other clubs' events", items: (opts.data?.events ?? []).map((e) => ({ value: `event-${e.id}`, label: e.label })) }]} />
-              </SimpleGrid>
-            )}
+            {!gone && picker}
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
               <TextInput label="Your name" required maxLength={80} value={f.name} onChange={set("name")} />
               <TextInput label="Email" type="email" required maxLength={254} value={f.email} onChange={set("email")} />
@@ -192,8 +208,10 @@ export function SignupModal({ target: first, onClose, kept }: { target: Target; 
             </div>
             <Text size="xs" c="dimmed">Your name, email and phone are shown only to {boat ? "that boat's skipper" : "skippers with an opening for what you offer"} and the race committee, never on the public page.</Text>
             <Checkbox required checked={ack} onChange={(e) => setAck(e.currentTarget.checked)} label={SAILOR_ACK} />
+            {gone && picker}
+            <Text data-scope aria-live="polite">{undecided ? "Choose a race, or every race this season, before sending." : <>You are asking for: <b>{scope}</b></>}</Text>
             {error && <Alert ref={errorBox} tabIndex={-1} color="red" title="Not sent">{error.text}</Alert>}
-            <Button type="submit" loading={busy}>{changed ? "Ask for this opening instead" : "Send request"}</Button>
+            <Button type="submit" loading={busy} disabled={undecided}>{changed ? "Ask for this opening instead" : "Send request"}</Button>
           </Stack>
         </form>
       )}
@@ -383,7 +401,7 @@ export default function CrewBoard() {
                   <PostingGroups postings={boat.postings}
                     onJoinSeries={(sid, name) => setTarget({ boat_id: boat.boat_id, series_id: sid, label: `${boat.name}, ${name}` })}
                     onJoin={(p) => setTarget({ posting: p, posting_id: p.id, boat_id: boat.boat_id, race_id: p.race_id ?? undefined, event_id: p.event_id ?? undefined, label: boat.name })} />
-                  <Button mt="sm" size="compact-sm" variant="light" onClick={() => setTarget({ boat_id: boat.boat_id, label: boat.name })}>
+                  <Button mt="sm" size="compact-sm" variant="light" onClick={() => setTarget({ boat_id: boat.boat_id, season: true, label: boat.name })}>
                     Ask to crew all season
                   </Button>
                 </Card>

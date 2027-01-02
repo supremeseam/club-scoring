@@ -6,7 +6,7 @@ import { api, ApiError, useGet } from "../../api/client";
 import { useAuth } from "../../auth";
 import { Query, toastError, toastOk } from "../../components/bits";
 import { CalledOffBadge } from "./CalledOff";
-import { STATUS_COLOR, type CrewInfo, type EventEntry, type Posting, type Roster, type SeriesRaces, type SignupFull, type SkipperOverview } from "../../lib/crew";
+import { STATUS_COLOR, type CrewInfo, type EventEntry, type Posting, type Roster, type SeriesRaces, type SignupFull, type SkipperOverview, type Told } from "../../lib/crew";
 
 type BoatRow = SkipperOverview["boats"][number];
 const EMPTY: Omit<Posting, "id" | "race"> = { race_id: null, event_id: null, role: "", spots: 1, experience: "", notes: "", is_open: true };
@@ -16,15 +16,45 @@ const refreshCrew = (qc: QueryClient, boatId: number) => Promise.all(
   ["/crew/skipper/overview", "/crew/skipper/signups", "/crew/board",
     ...["roster", "races", "events"].map((x) => `/crew/skipper/boats/${boatId}/${x}`)].map((k) => qc.invalidateQueries({ queryKey: [k] })));
 
+const crewMembers = (n: number) => `${n} crew member${n === 1 ? "" : "s"}`;
+/** Say what was saved and who heard. An email that could not go is never shown as plain "Saved". */
+const toastTold = ({ notified, failed }: Told) => {
+  const sent = notified ? ` ${crewMembers(notified)} emailed.` : "";
+  if (failed) toastError(new Error(`Saved, but ${crewMembers(failed)} could not be emailed.${sent} You can try again at the top of this boat's page.`));
+  else toastOk(sent ? `Saved.${sent}` : "Saved");
+};
+
+/** Crew who have not been told about a change because the email did not go. Trying again reaches only them. */
+export function UnsentNotices({ boat }: { boat: BoatRow }) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  if (!boat.unsent) return null;
+  const retry = async () => {
+    setBusy(true);
+    try {
+      const { notified, failed } = await api<Told>(`/crew/skipper/boats/${boat.id}/notices/retry`, { method: "POST" });
+      if (failed) toastError(new Error(`${crewMembers(failed)} still could not be emailed. Please contact them another way.`));
+      else toastOk(notified ? `${crewMembers(notified)} emailed.` : "Nobody is left to tell.");
+      await refreshCrew(qc, boat.id);
+    } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+  return (
+    <Alert color="red" title={`${crewMembers(boat.unsent)} not told`}>
+      <Text size="sm" mb="xs">You changed which races {boat.name} is sailing, and the email to {boat.unsent === 1 ? "one of your crew" : "some of your crew"} could not be sent. Try again, or contact them yourself.</Text>
+      <Button onClick={retry} loading={busy}>Try again</Button>
+    </Alert>
+  );
+}
+
 function RosterView({ boat }: { boat: BoatRow }) {
   const key = `/crew/skipper/boats/${boat.id}/roster`;
   const q = useGet<Roster>(key);
   const qc = useQueryClient();
   const mark = async (signupId: number, target: string, status: "in" | "out") => {
     try {
-      await api(`/crew/skipper/signups/${signupId}/targets/${target}`, { method: "POST", body: { status } });
-      await refreshCrew(qc, boat.id);
+      await api(`/crew/skipper/signups/${signupId}/targets/${target}`, { method: "POST", body: { status, boat_id: boat.id } });
     } catch (e) { toastError(e); }
+    await refreshCrew(qc, boat.id);                             // after a refusal too: the sailor may have left
   };
   const setSize = async (target: string, size: number | null) => {
     try {
@@ -109,11 +139,15 @@ function RacesPicker({ boat }: { boat: BoatRow }) {
         const save = async () => {
           setBusy(true);
           try {
-            let told = 0;
-            if (turnOff.length) told += (await api<{ notified: number }>(key, { method: "POST", body: { race_ids: turnOff.map((r) => r.id), racing: false, note } })).notified;
-            if (turnOn.length) told += (await api<{ notified: number }>(key, { method: "POST", body: { race_ids: turnOn.map((r) => r.id), racing: true, note } })).notified;
+            const told: Told = { notified: 0, failed: 0 };
+            const send = async (ids: number[], racing: boolean) => {
+              const r = await api<Told>(key, { method: "POST", body: { race_ids: ids, racing, note } });
+              told.notified += r.notified; told.failed += r.failed;
+            };
+            if (turnOff.length) await send(turnOff.map((r) => r.id), false);
+            if (turnOn.length) await send(turnOn.map((r) => r.id), true);
             setWant({}); setNote("");
-            toastOk(told ? `Saved. ${told} crew member${told === 1 ? "" : "s"} emailed.` : "Saved");
+            toastTold(told);
             await refreshCrew(qc, boat.id);
           } catch (e) { toastError(e); } finally { setBusy(false); }
         };
@@ -156,8 +190,8 @@ export function EventEntries({ boat }: { boat: BoatRow }) {
   const qc = useQueryClient();
   const toggle = async (e: EventEntry) => {
     try {
-      const { notified } = await api<{ notified: number }>(key + `/${e.id}`, { method: "POST", body: { entered: !e.entered } });
-      if (notified) toastOk(`Saved. ${notified} crew member${notified === 1 ? "" : "s"} emailed.`);
+      const told = await api<Told>(key + `/${e.id}`, { method: "POST", body: { entered: !e.entered } });
+      if (told.notified || told.failed) toastTold(told);
       await refreshCrew(qc, boat.id);
     } catch (ex) { toastError(ex); }
   };
@@ -301,19 +335,20 @@ export function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: n
   const q = useGet<SignupFull[]>("/crew/skipper/signups");
   const qc = useQueryClient();
   const [openOnly, setOpenOnly] = useState(true);
-  const respond = async (id: number, status: string, boat_id?: number, over = false) => {
+  const respond = async ({ id, rev }: SignupFull, status: string, boat_id?: number, over = false) => {
     try {
-      await api(`/crew/skipper/signups/${id}/respond`, { method: "POST", body: { status, boat_id, over } });
+      await api(`/crew/skipper/signups/${id}/respond`, { method: "POST", body: { status, boat_id, over, rev } });
       await qc.invalidateQueries({ queryKey: ["/crew/skipper/signups"] });
       for (const b of boats) void qc.invalidateQueries({ queryKey: [`/crew/skipper/boats/${b.id}/roster`] });
       onSeen();
       toastOk(status === "accepted" ? "Accepted. They are on your roster." : "Declined");
     } catch (e) {
       if (e instanceof ApiError && e.code === "opening_full") {
-        if (window.confirm(`${e.message} Take them anyway, as one more aboard?`)) await respond(id, status, boat_id, true);
+        if (window.confirm(`${e.message} Take them anyway, as one more aboard?`)) await respond({ id, rev } as SignupFull, status, boat_id, true);
         return;
       }
       toastError(e);
+      await qc.invalidateQueries({ queryKey: ["/crew/skipper/signups"] });     // what was shown may be out of date
     }
   };
   const markSeen = async () => {
@@ -349,7 +384,7 @@ export function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: n
                   {!r.boat_id && (
                     <Stack gap={4}>
                       {boats.filter((b) => r.boat_ids.includes(b.id)).map((b) => (
-                        <Button key={b.id} size="compact-sm" color="green" disabled={r.status === "accepted"} onClick={() => respond(r.id, "accepted", b.id)}>
+                        <Button key={b.id} size="compact-sm" color="green" disabled={r.status === "accepted"} onClick={() => respond(r, "accepted", b.id)}>
                           {r.boat_ids.length > 1 ? `Accept onto ${b.name}` : "Accept"}
                         </Button>
                       ))}
@@ -357,8 +392,8 @@ export function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: n
                   )}
                   {r.boat_id && (
                     <Group gap="xs">
-                      <Button size="compact-sm" color="green" disabled={r.status === "accepted" || !!r.called_off} onClick={() => respond(r.id, "accepted")}>Accept</Button>
-                      <Button size="compact-sm" variant="default" disabled={r.status === "declined"} onClick={() => respond(r.id, "declined")}>Decline</Button>
+                      <Button size="compact-sm" color="green" disabled={r.status === "accepted" || !!r.called_off} onClick={() => respond(r, "accepted")}>Accept</Button>
+                      <Button size="compact-sm" variant="default" disabled={r.status === "declined"} onClick={() => respond(r, "declined")}>Decline</Button>
                     </Group>
                   )}
                 </Group>
@@ -427,6 +462,7 @@ export default function SkipperHome() {
             {o.boats.map((b) => (
               <Tabs.Panel key={b.id} value={`boat-${b.id}`} pt="md">
                 <Stack>
+                  <UnsentNotices boat={b} />
                   <Title order={4}>Crew roster</Title>
                   <RosterView boat={b} />
                   <Title order={4} mt="md">Openings</Title>

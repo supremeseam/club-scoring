@@ -139,7 +139,7 @@ describe("a sign-up form that is out of date", () => {
     expect(document.querySelector("form")!.textContent).toContain("Leave empty to offer to crew on any boat");
     expect(email().value).toBe("casey@example.org");
     await send();
-    expect(signups()[1][1].body).toMatchObject({ posting_id: null, posting_key: "" });
+    expect(signups()).toHaveLength(1);                         // not until they choose: see crewAnswers.test.tsx
   });
 
   it("keeps what was typed when the form is closed, until it has been sent", async () => {

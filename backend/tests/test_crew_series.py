@@ -91,15 +91,15 @@ def test_races_are_listed_by_series_and_a_whole_series_can_be_cancelled_and_rest
     assert len(groups) == 1 and groups[0]["entered"] and [r["racing"] for r in groups[0]["races"]] == [True] * 3
     ids = [r.id for r in races]
     out = call(c, "post", f"/api/crew/skipper/boats/{boat.id}/races", {"race_ids": ids[1:], "racing": False, "note": "Rudder repair"})
-    assert out.status_code == 200 and out.json() == {"changed": 2, "notified": 1}
+    assert out.status_code == 200 and out.json() == {"changed": 2, "notified": 1, "failed": 0}
     to, subject, body = mail[-1]
     assert to == "ann@example.org" and "not racing" in subject and "Rudder repair" in body and body.count("  - ") == 2
     assert [t.obj.pk for t in season.targets_for(boat)] == [ids[0]]
     # cancelling again changes nothing and emails nobody
     again = call(c, "post", f"/api/crew/skipper/boats/{boat.id}/races", {"race_ids": ids[1:], "racing": False})
-    assert again.json() == {"changed": 0, "notified": 0}
+    assert again.json() == {"changed": 0, "notified": 0, "failed": 0}
     back = call(c, "post", f"/api/crew/skipper/boats/{boat.id}/races", {"race_ids": ids, "racing": True})
-    assert back.json() == {"changed": 2, "notified": 1} and "racing after all" in mail[-1][1]
+    assert back.json() == {"changed": 2, "notified": 1, "failed": 0} and "racing after all" in mail[-1][1]
     assert not BoatRaceChoice.objects.exists()                                                       # back to the default
     assert ann
 

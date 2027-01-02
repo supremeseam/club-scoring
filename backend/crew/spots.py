@@ -69,17 +69,18 @@ def live_openings(today: date | None = None):
 
 
 def said_no(accepted, race_id, event_id, outs) -> set[str]:
-    """Regular crew who are out of this race or event. Their no holds however many times they joined the crew."""
-    return {person(s) for s in accepted if s.race_id is None and s.event_id is None and (s.id, race_id, event_id) in outs}
+    """Crew who are out of this race or event. A regular's no holds however many times they joined the crew."""
+    return {person(s) for s in accepted if (s.id, race_id, event_id) in outs}
 
 
 def aboard(accepted, race_id, event_id, series_id, outs=frozenset()) -> tuple[list[CrewSignup], list[CrewSignup]]:
-    """(crew for this race or event only, regular crew who are not out) from one boat's accepted sailors."""
+    """(crew for this race or event only, regular crew) from one boat's accepted sailors, without those who are out. Being
+    accepted for the race by itself speaks for someone who is regular crew as well (see season.attendance)."""
     single = one_each(s for s in accepted if (race_id and s.race_id == race_id) or (event_id and s.event_id == event_id))
     not_regular = {person(s) for s in single} | said_no(accepted, race_id, event_id, outs)
     regular = one_each(s for s in accepted if s.race_id is None and s.event_id is None
                        and (s.series_id is None or s.series_id == series_id))
-    return single, [s for s in regular if person(s) not in not_regular]
+    return [s for s in single if (s.id, race_id, event_id) not in outs], [s for s in regular if person(s) not in not_regular]
 
 
 def answers(accepted) -> dict[tuple, CrewRaceStatus]:

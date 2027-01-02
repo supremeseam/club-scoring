@@ -42,12 +42,13 @@ sign-ups, including sailors' contact details. **Reject** if it is not theirs. Th
 committee" until you decide. You can still link or unlink boats by hand under *Boat links*.
 
 ## Regular crew for the season
-**Joining.** A sailor picks a boat on the crew board and leaves the race empty ("Ask to crew all season"). When the skipper accepts, they are **regular crew**: they count as sailing every race the boat does, until
+**Joining.** A sailor picks a boat on the crew board and picks *Every race this season* (or presses "Ask to crew all season"). When the skipper accepts, they are **regular crew**: they count as sailing every race the boat does, until
 they say otherwise. A sailor accepted for one race or event is on that one only and is never asked.
 
 **The roster.** On a boat's tab in *My boat's crew*, **Crew roster** lists the regular crew and, for each upcoming race
 or outside event (next 15), who is *in*, *out* or *asked, no answer yet*, plus any openings and how many are filled.
-The skipper can mark someone in or out by hand.
+The skipper can mark someone in or out by hand. Marking out a sailor accepted for that one race frees their place as well;
+they stay on the list and can be marked in again, and *My sign-ups* tells them.
 
 **The week-before email.** A scheduled job (the `scheduler` service, hourly) emails each regular crew member:
 | Days before the race | What happens |
@@ -59,8 +60,11 @@ A **No** at any time does the same straight away. A later **Yes** takes the open
 Someone on the regular crew twice (for the season and for a series) is asked once, and one answer covers both, also if
 they join the second way after answering. What the sailor or the skipper said always counts before a missed deadline.
 If the skipper has closed or deleted that race's opening, no spot is opened; they are still told.
+An answer counts only for the boat that asked. If the sailor has left it since, the old email and an old page change
+nothing and say so, even if they now sail the same race on another boat. Links sent before boats were part of the
+signature work only for a sailor who has never left a boat with that request.
 The opened spot is an ordinary opening on the crew board, so opted-in sailors who are not already signed up for that
-race get the usual alert email. The links need no login (they are signed per sailor and race), and answering takes a
+race get the usual alert email. The links need no login (they are signed per sailor, race and boat), and answering takes a
 click, so an email scanner cannot answer for anyone. A boat added inside the 3-day deadline is not asked. Nothing is
 sent unless `CREW_MAIL_FROM` is set. The timings are the constants at the top of `backend/crew/season.py`.
 
@@ -96,17 +100,22 @@ opening posted before they joined, for any race or for each race it names.
   full ones are named. With no crew size set, a race counts as full when its openings are.
 - **Deleting an opening** keeps the crew accepted through it on the roster. Sailors still waiting are emailed that it is
   gone, and their request is closed. Closing an opening changes nobody.
+- **Ending recruitment is not pulling out.** Closing or deleting an opening, moving it to another race, or losing one
+  sailor leaves the race ticked and on the roster while crew are counting on it. Closing keeps it even with nobody aboard
+  yet. Only un-ticking it cancels it. An opening posted by mistake and deleted before anyone joined leaves nothing behind.
 - **Changing its race** is refused once crew are accepted on it. Requests still waiting stay with the race they were for.
 - **Out-of-date pages.** If an opening changed after a skipper opened it, their edit or delete is refused and they see how it
   is now; wording typed in an edit is kept. If it changed after a sailor opened the sign-up form (race, date or position),
   nothing is sent: the form shows what the opening is now and asks again. If it has closed or filled, the same form lets
-  them choose another boat or race. What they typed stays until it is sent or they leave the page. A sailor's own old page
+  them choose another boat or race, and sends nothing until they do. The whole season is only ever asked for by picking it,
+  and the form says beside the button what is being asked for. What they typed stays until it is sent or they leave the page. A sailor's own old page
   cannot withdraw them from a boat they have joined since.
 - **Leaving a boat.** That boat can no longer see or accept the sailor's offer to crew elsewhere, however many boats its
   skipper manages. To come back, the sailor asks the boat again. Leaving ends every regular place on that boat, for the
   season and for any series. A race they were accepted for by itself stays, and the email to the skipper names it.
 - **Two places, one person.** Regular crew who withdraw a request for one race are out of that race too, and stay on the
-  crew for the others.
+  crew for the others. Being accepted for a race by itself counts before what they said as regular crew, on every screen
+  and in every email. The reminder page and their race list say so, and a No there gives up both.
 - **Past or cancelled races** leave the skipper's list and can no longer be answered. The same goes for a request for a whole
   series once it has no race left to sail; a new date brings it back. A series with no dates yet can still take crew.
 - **An inactive boat** has no openings on the board and sends no alerts.
@@ -123,6 +132,10 @@ ticked too. When posting an opening, choose **Every race in <series>** to make o
 subscribers get a single email listing the races, not one per race. Un-entering an outside event does the same.
 Reopening or posting an opening for something the boat had left also means it is sailing it after all, and the crew are
 emailed.
+
+**When an email does not go.** If some crew could not be emailed about a race being off or back on, the skipper is told
+how many, and the boat's tab offers *Try again*, which reaches only those sailors. It goes away once they are told, or when
+the message is no longer true (the boat changed its mind, the sailor left, the race is over).
 
 ## Other clubs' events
 The club website publishes the channel race calendar at `/schedule.json`. The race app reads it (nightly, and from the

@@ -1426,6 +1426,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/skipper/boats/{boat_id}/notices/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Skipper Retry Notices
+         * @description Send again the "not racing" or "racing after all" emails that could not be sent, to those sailors only.
+         */
+        post: operations["crew_api_skipper_retry_notices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew/skipper/boats/{boat_id}/events": {
         parameters: {
             query?: never;
@@ -1589,7 +1609,8 @@ export interface paths {
         put?: never;
         /**
          * My Season Answer
-         * @description A season crew member says they can or cannot sail one race; a "no" opens the spot for others.
+         * @description A season crew member says they can or cannot sail one race; a "no" opens the spot for others. `rev` says which boat
+         *     the page was showing. A page that does not say may answer only for a sign-up that has never changed boats.
          */
         post: operations["crew_api_my_season_answer"];
         delete?: never;
@@ -3462,6 +3483,11 @@ export interface components {
             /** Boat Id */
             boat_id?: number | null;
             /**
+             * Rev
+             * @default
+             */
+            rev: string;
+            /**
              * Over
              * @default false
              */
@@ -3469,6 +3495,8 @@ export interface components {
         };
         /** RaceStatusIn */
         RaceStatusIn: {
+            /** Boat Id */
+            boat_id?: number | null;
             /** Status */
             status: string;
         };
@@ -5707,6 +5735,26 @@ export interface operations {
             };
         };
     };
+    crew_api_skipper_retry_notices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                boat_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     crew_api_skipper_events: {
         parameters: {
             query?: never;
@@ -5872,7 +5920,9 @@ export interface operations {
     };
     crew_api_my_season_answer: {
         parameters: {
-            query?: never;
+            query?: {
+                rev?: string;
+            };
             header?: never;
             path: {
                 pk: number;

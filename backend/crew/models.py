@@ -210,6 +210,22 @@ class CrewAlertSent(models.Model):
         constraints = [models.UniqueConstraint(fields=["alert", "posting"], name="one_alert_per_posting")]
 
 
+class UnsentNotice(models.Model):
+    """A "not racing" or "racing after all" email that could not be sent, one row per sailor and race or event, so the
+    skipper can try again for those sailors only. Deleted once sent, or when the boat changes its mind."""
+    boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="unsent_notices")
+    signup = models.ForeignKey(CrewSignup, on_delete=models.CASCADE, related_name="+")
+    race = models.ForeignKey("racing.Race", null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    event = models.ForeignKey(OutsideEvent, null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    racing = models.BooleanField()
+    note = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(race__isnull=False) ^ models.Q(event__isnull=False),
+                                              name="notice_has_one_target")]
+
+
 class CrewTargetSize(models.Model):
     """One race or event where the boat takes a different number aboard than usual (more crew when it is windy)."""
     boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="size_overrides")

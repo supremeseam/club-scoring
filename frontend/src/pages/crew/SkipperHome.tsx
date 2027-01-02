@@ -1,31 +1,71 @@
-import { Badge, Button, Card, Checkbox, Group, NumberInput, Select, SimpleGrid, Stack, Tabs, Text, Textarea, TextInput, Title } from "@mantine/core";
+import { Alert, Badge, Button, Card, Checkbox, Group, NumberInput, Select, SimpleGrid, Stack, Tabs, Text, Textarea, TextInput, Title } from "@mantine/core";
 import { SKIPPER_NOTICE } from "../../lib/crewTerms";
-import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { api, useGet } from "../../api/client";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { api, ApiError, useGet } from "../../api/client";
 import { useAuth } from "../../auth";
 import { Query, toastError, toastOk } from "../../components/bits";
-import { STATUS_COLOR, type CrewInfo, type EventEntry, type Posting, type Roster, type SeriesRaces, type SignupFull, type SkipperOverview } from "../../lib/crew";
+import { CalledOffBadge } from "./CalledOff";
+import { STATUS_COLOR, type CrewInfo, type EventEntry, type Posting, type Roster, type SeriesRaces, type SignupFull, type SkipperOverview, type Told } from "../../lib/crew";
 
 type BoatRow = SkipperOverview["boats"][number];
 const EMPTY: Omit<Posting, "id" | "race"> = { race_id: null, event_id: null, role: "", spots: 1, experience: "", notes: "", is_open: true };
 
-function RosterView({ boat }: { boat: BoatRow }) {
+/** Openings, requests, races, events and the roster all follow from each other, so a change to one reloads them all. */
+const refreshCrew = (qc: QueryClient, boatId: number) => Promise.all(
+  ["/crew/skipper/overview", "/crew/skipper/signups", "/crew/board",
+    ...["roster", "races", "events"].map((x) => `/crew/skipper/boats/${boatId}/${x}`)].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+
+const crewMembers = (n: number) => `${n} crew member${n === 1 ? "" : "s"}`;
+/** Say what was saved and who heard. An email that could not go is never shown as plain "Saved". */
+const toastTold = ({ notified, failed }: Told) => {
+  const sent = notified ? ` ${crewMembers(notified)} emailed.` : "";
+  if (failed) toastError(new Error(`Saved, but ${crewMembers(failed)} could not be emailed.${sent} You can try again at the top of this boat's page.`));
+  else toastOk(sent ? `Saved.${sent}` : "Saved");
+};
+
+/** Crew who have not been told about a change because the email did not go. Trying again reaches only them. */
+export function UnsentNotices({ boat }: { boat: BoatRow }) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [off, setOff] = useState("");                         // the site cannot send email at all just now
+  if (!boat.unsent) return null;
+  const retry = async () => {
+    setBusy(true);
+    setOff("");
+    try {
+      const { notified, failed } = await api<Told>(`/crew/skipper/boats/${boat.id}/notices/retry`, { method: "POST" });
+      if (failed) toastError(new Error(`${crewMembers(failed)} still could not be emailed. Please contact them another way.`));
+      else toastOk(notified ? `${crewMembers(notified)} emailed.` : "Nobody is left to tell.");
+      await refreshCrew(qc, boat.id);
+    } catch (e) { if (e instanceof ApiError && e.code === "mail_off") setOff(e.message); else toastError(e); } finally { setBusy(false); }
+  };
+  return (
+    <Alert color="red" title={`${crewMembers(boat.unsent)} not told`}>
+      <Text size="sm" mb="xs">You changed which races {boat.name} is sailing, and the email to {boat.unsent === 1 ? "one of your crew" : "some of your crew"} could not be sent. Try again, or contact them yourself.</Text>
+      {off && <Text size="sm" fw={600} mb="xs" role="status">{off}</Text>}
+      <Button onClick={retry} loading={busy}>Try again</Button>
+    </Alert>
+  );
+}
+
+export function RosterView({ boat }: { boat: BoatRow }) {
   const key = `/crew/skipper/boats/${boat.id}/roster`;
   const q = useGet<Roster>(key);
   const qc = useQueryClient();
-  const mark = async (signupId: number, target: string, status: "in" | "out") => {
+  const mark = async (signupId: number, target: string, status: "in" | "out", over = false) => {
     try {
-      await api(`/crew/skipper/signups/${signupId}/targets/${target}`, { method: "POST", body: { status } });
-      await qc.invalidateQueries({ queryKey: [key] });
-      await qc.invalidateQueries({ queryKey: ["/crew/skipper/overview"] });
-    } catch (e) { toastError(e); }
+      await api(`/crew/skipper/signups/${signupId}/targets/${target}`, { method: "POST", body: { status, boat_id: boat.id, over } });
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === "opening_full")) toastError(e);
+      else if (window.confirm(`${e.message} Take them anyway, as one more aboard?`)) { await mark(signupId, target, status, true); return; }
+    }
+    await refreshCrew(qc, boat.id);                             // after a refusal too: the sailor may have left
   };
   const setSize = async (target: string, size: number | null) => {
     try {
       await api(`/crew/skipper/boats/${boat.id}/targets/${target}/size`, { method: "POST", body: { size } });
-      await qc.invalidateQueries({ queryKey: [key] });
-      await qc.invalidateQueries({ queryKey: ["/crew/skipper/overview"] });
+      await refreshCrew(qc, boat.id);
     } catch (e) { toastError(e); }
   };
   return (
@@ -41,7 +81,8 @@ function RosterView({ boat }: { boat: BoatRow }) {
               <Group key={c.signup_id} gap="xs">
                 <Text size="sm" fw={500}>{c.name}</Text>
                 <Badge variant="light" color={c.kind === "season" ? "blue" : "gray"}>{c.kind === "season" ? "regular crew" : c.race}</Badge>
-                <Text size="sm" c="dimmed">{[c.email, c.phone].filter(Boolean).join(" - ")}</Text>
+                <CalledOffBadge off={c.called_off} />
+                <Text size="sm" c="dimmed" className="long-words">{[c.email, c.phone].filter(Boolean).join(" - ")}</Text>
               </Group>
             ))}
           </div>
@@ -51,7 +92,7 @@ function RosterView({ boat }: { boat: BoatRow }) {
                 <Text fw={600} size="sm">{race.label}</Text>
                 <Group gap="xs">
                   {race.usual_size ? (
-                    <NumberInput size="xs" w={150} min={1} max={30} allowDecimal={false} prefix="Takes " suffix=" aboard"
+                    <NumberInput size="xs" w={150} maw="100%" min={1} max={30} allowDecimal={false} prefix="Takes " suffix=" aboard"
                       value={race.size ?? race.usual_size} title="Windy? Take more for this race only. Open spots follow."
                       onChange={(x) => { if (x !== "") void setSize(race.key, Number(x) === race.usual_size ? null : Number(x)); }} />
                   ) : null}
@@ -66,11 +107,11 @@ function RosterView({ boat }: { boat: BoatRow }) {
               {race.crew.map((x) => {
                 const name = r.crew.find((c) => c.signup_id === x.signup_id)?.name ?? "";
                 return (
-                  <Group key={x.signup_id} justify="space-between" wrap="nowrap">
+                  <Group key={x.signup_id} justify="space-between">
                     <Text size="sm">{name}</Text>
                     <Group gap="xs">
                       <Badge color={x.status === "in" ? "green" : x.status === "waiting" ? "yellow" : "red"} variant="light">
-                        {x.status === "waiting" ? "asked, no answer yet" : x.status === "out" && x.answered_by === "timeout" ? "out (no answer)" : x.status}
+                        {x.status === "waiting" ? "asked, no answer yet" : x.status === "out" && x.answered_by === "timeout" ? "out (no answer)" : x.status === "out" && x.answered_by === "wants" ? "out, would like to sail" : x.status}
                       </Badge>
                       <Button size="compact-xs" variant="default" onClick={() => mark(x.signup_id, race.key, x.status === "in" ? "out" : "in")}>
                         {x.status === "in" ? "Mark out" : "Mark in"}
@@ -104,14 +145,16 @@ function RacesPicker({ boat }: { boat: BoatRow }) {
         const save = async () => {
           setBusy(true);
           try {
-            let told = 0;
-            if (turnOff.length) told += (await api<{ notified: number }>(key, { method: "POST", body: { race_ids: turnOff.map((r) => r.id), racing: false, note } })).notified;
-            if (turnOn.length) told += (await api<{ notified: number }>(key, { method: "POST", body: { race_ids: turnOn.map((r) => r.id), racing: true, note } })).notified;
+            const told: Told = { notified: 0, failed: 0 };
+            const send = async (ids: number[], racing: boolean) => {
+              const r = await api<Told>(key, { method: "POST", body: { race_ids: ids, racing, note } });
+              told.notified += r.notified; told.failed += r.failed;
+            };
+            if (turnOff.length) await send(turnOff.map((r) => r.id), false);
+            if (turnOn.length) await send(turnOn.map((r) => r.id), true);
             setWant({}); setNote("");
-            toastOk(told ? `Saved. ${told} crew member${told === 1 ? "" : "s"} emailed.` : "Saved");
-            await qc.invalidateQueries({ queryKey: [key] });
-            await qc.invalidateQueries({ queryKey: [`/crew/skipper/boats/${boat.id}/roster`] });
-            await qc.invalidateQueries({ queryKey: ["/crew/skipper/overview"] });
+            toastTold(told);
+            await refreshCrew(qc, boat.id);
           } catch (e) { toastError(e); } finally { setBusy(false); }
         };
         return (
@@ -147,15 +190,15 @@ function RacesPicker({ boat }: { boat: BoatRow }) {
   );
 }
 
-function EventEntries({ boat }: { boat: BoatRow }) {
+export function EventEntries({ boat }: { boat: BoatRow }) {
   const key = `/crew/skipper/boats/${boat.id}/events`;
   const q = useGet<EventEntry[]>(key);
   const qc = useQueryClient();
   const toggle = async (e: EventEntry) => {
     try {
-      await api(`/crew/skipper/boats/${boat.id}/events/${e.id}`, { method: "POST", body: { entered: !e.entered } });
-      await qc.invalidateQueries({ queryKey: [key] });
-      await qc.invalidateQueries({ queryKey: [`/crew/skipper/boats/${boat.id}/roster`] });
+      const told = await api<Told>(key + `/${e.id}`, { method: "POST", body: { entered: !e.entered } });
+      if (told.notified || told.failed) toastTold(told);
+      await refreshCrew(qc, boat.id);
     } catch (ex) { toastError(ex); }
   };
   return (
@@ -177,7 +220,7 @@ function InfoForm({ boat }: { boat: BoatRow }) {
     try {
       await api(`/crew/skipper/boats/${boat.id}/info`, { method: "PUT", body: v });
       toastOk("Saved");
-      await qc.invalidateQueries({ queryKey: ["/crew/skipper/overview"] });
+      await refreshCrew(qc, boat.id);
     } catch (e) { toastError(e); }
   };
   const set = (k: keyof CrewInfo) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV({ ...v, [k]: e.currentTarget.value });
@@ -200,48 +243,70 @@ function InfoForm({ boat }: { boat: BoatRow }) {
   );
 }
 
-function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperOverview["races"]; events: SkipperOverview["events"] }) {
+export function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperOverview["races"]; events: SkipperOverview["events"] }) {
   const qc = useQueryClient();
   const [v, setV] = useState<Omit<Posting, "id" | "race"> & { series_id?: number | null }>({ ...EMPTY });
   const [editing, setEditing] = useState<number | null>(null);
   const seriesList = useGet<SeriesRaces[]>(`/crew/skipper/boats/${boat.id}/races`);
-  const refresh = () => qc.invalidateQueries({ queryKey: ["/crew/skipper/overview"] });
+  const refresh = () => refreshCrew(qc, boat.id);
+  const [changed, setChanged] = useState("");                 // someone changed the opening while it was being edited here
+  const changedBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (changed) changedBox.current?.focus(); }, [changed]);
   const startEdit = (p: Posting) => {
     setEditing(p.id);
-    setV({ race_id: p.race_id, event_id: p.event_id ?? null, role: p.role, spots: p.spots, experience: p.experience, notes: p.notes, is_open: p.is_open ?? true });
+    setChanged("");
+    setV({ race_id: p.race_id, event_id: p.event_id ?? null, role: p.role, spots: p.spots, experience: p.experience, notes: p.notes, is_open: p.is_open ?? true, rev: p.rev });
   };
-  const cancel = () => { setEditing(null); setV({ ...EMPTY }); };
+  const cancel = () => { setEditing(null); setChanged(""); setV({ ...EMPTY }); };
+  const isChanged = (e: unknown) => e instanceof ApiError && e.code === "posting_changed";
+  /** Keep the wording typed here, take the rest from how the opening is now, and let the skipper look before saving again. */
+  const catchUp = async () => {
+    await refresh();
+    const now = qc.getQueryData<SkipperOverview>(["/crew/skipper/overview"])?.boats.find((b) => b.id === boat.id)?.postings.find((p) => p.id === editing);
+    if (!now) { cancel(); toastError(new Error("This opening has been deleted, so nothing was saved.")); return; }
+    setV((x) => ({ ...x, race_id: now.race_id, event_id: now.event_id ?? null, spots: now.spots, is_open: now.is_open, rev: now.rev }));
+    setChanged(`This opening changed after you opened it. It is now ${now.is_open ? "open" : "closed"}, for ${now.race || "any race"}, with ${now.spots} spot${now.spots === 1 ? "" : "s"}${now.pulled_out ? `. ${boat.name} is not sailing it` : ""}. Your wording is kept below. Check it, then save again.`);
+  };
+  // the ref stops a second tap that lands before the button is redrawn as busy
+  const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const add = async () => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
     try {
       if (editing) await api(`/crew/skipper/postings/${editing}`, { method: "PUT", body: v });
       else await api(`/crew/skipper/boats/${boat.id}/postings`, { method: "POST", body: v });
       cancel();
       await refresh();
-    } catch (e) { toastError(e); }
+    } catch (e) { if (isChanged(e)) await catchUp(); else toastError(e); } finally { sending.current = false; setBusy(false); }
   };
   const toggle = async (p: Posting) => {
+    if (p.pulled_out && !p.is_open && !window.confirm(`You have said ${boat.name} is not sailing this. Reopening means you are after all, and your crew for it are emailed. Reopen?`)) return;
     try {
-      await api(`/crew/skipper/postings/${p.id}`, { method: "PUT", body: { race_id: p.race_id, event_id: p.event_id ?? null, role: p.role, spots: p.spots, experience: p.experience, notes: p.notes, is_open: !p.is_open } });
+      await api(`/crew/skipper/postings/${p.id}`, { method: "PUT", body: { race_id: p.race_id, event_id: p.event_id ?? null, role: p.role, spots: p.is_open ? p.spots : Math.max(1, p.spots), experience: p.experience, notes: p.notes, is_open: !p.is_open, rev: p.rev } });
       await refresh();
-    } catch (e) { toastError(e); }
+    } catch (e) { toastError(e); if (isChanged(e)) await refresh(); }
   };
   const remove = async (p: Posting) => {
-    if (!window.confirm("Delete this opening? To stop taking requests but keep it, choose Close instead.")) return;
-    try { await api(`/crew/skipper/postings/${p.id}`, { method: "DELETE" }); await refresh(); } catch (e) { toastError(e); }
+    if (!window.confirm(`Delete this opening: ${p.role || "Crew"}, ${p.race || "any race"}? Crew you accepted stay on your roster. Sailors still waiting for an answer are emailed that it is gone. To stop taking requests but keep it, choose Close instead.`)) return;
+    try { await api(`/crew/skipper/postings/${p.id}?rev=${p.rev ?? ""}`, { method: "DELETE" }); } catch (e) { toastError(e); }
+    await refresh();                                            // after a refusal too, so the next try is about what is there now
   };
   return (
     <Stack gap="sm">
       {boat.postings.map((p) => (
-        <Group key={p.id} justify="space-between" wrap="nowrap">
+        <Group key={p.id} justify="space-between">
           <div>
             <Group gap="xs">
               <Text fw={600} size="sm">{p.role || "Crew"}: {p.filled ?? 0} of {p.spots} filled</Text>
               <Badge variant="light">{p.race || "Any race"}</Badge>
               <Badge color={p.is_open ? "green" : "gray"}>{p.is_open ? "open" : "closed"}</Badge>
+              <CalledOffBadge off={p.pulled_out ? "boat" : ""} />
             </Group>
             {(p.experience || p.notes) && <Text size="sm" c="dimmed">{[p.experience, p.notes].filter(Boolean).join(" - ")}</Text>}
           </div>
-          <Group gap="xs" wrap="nowrap">
+          <Group gap="xs">
             <Button size="compact-sm" variant="default" onClick={() => startEdit(p)}>Edit</Button>
             <Button size="compact-sm" variant="light" onClick={() => toggle(p)}>{p.is_open ? "Close" : "Reopen"}</Button>
             <Button size="compact-sm" variant="subtle" color="red" onClick={() => remove(p)}>Delete</Button>
@@ -250,6 +315,7 @@ function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperO
       ))}
       <Card withBorder>
         <Text fw={600} mb="xs">{editing ? "Edit opening" : "Add an opening"}</Text>
+        {changed && <Alert ref={changedBox} tabIndex={-1} color="red" title="Not saved yet" mb="xs">{changed}</Alert>}
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <Select label="For" clearable searchable placeholder="Any race this season"
             value={v.series_id ? `series-${v.series_id}` : v.race_id ? `race-${v.race_id}` : v.event_id ? `event-${v.event_id}` : null}
@@ -263,7 +329,7 @@ function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperO
         </SimpleGrid>
         <Textarea mt="xs" label="Notes" maxLength={500} autosize minRows={1} value={v.notes} onChange={(e) => setV({ ...v, notes: e.currentTarget.value })} />
         <Group mt="sm">
-          <Button onClick={add}>{editing ? "Save changes" : "Post opening"}</Button>
+          <Button onClick={add} loading={busy}>{editing ? "Save changes" : "Post opening"}</Button>
           {editing && <Button variant="default" onClick={cancel}>Cancel</Button>}
         </Group>
       </Card>
@@ -271,18 +337,25 @@ function PostingEditor({ boat, races, events }: { boat: BoatRow; races: SkipperO
   );
 }
 
-function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: number; name: string }[] }) {
+export function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: number; name: string }[] }) {
   const q = useGet<SignupFull[]>("/crew/skipper/signups");
   const qc = useQueryClient();
   const [openOnly, setOpenOnly] = useState(true);
-  const respond = async (id: number, status: string, boat_id?: number) => {
+  const respond = async ({ id, rev }: SignupFull, status: string, boat_id?: number, over = false) => {
     try {
-      await api(`/crew/skipper/signups/${id}/respond`, { method: "POST", body: { status, boat_id } });
+      await api(`/crew/skipper/signups/${id}/respond`, { method: "POST", body: { status, boat_id, over, rev } });
       await qc.invalidateQueries({ queryKey: ["/crew/skipper/signups"] });
       for (const b of boats) void qc.invalidateQueries({ queryKey: [`/crew/skipper/boats/${b.id}/roster`] });
       onSeen();
       toastOk(status === "accepted" ? "Accepted. They are on your roster." : "Declined");
-    } catch (e) { toastError(e); }
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "opening_full") {
+        if (window.confirm(`${e.message} Take them anyway, as one more aboard?`)) await respond({ id, rev } as SignupFull, status, boat_id, true);
+        return;
+      }
+      toastError(e);
+      await qc.invalidateQueries({ queryKey: ["/crew/skipper/signups"] });     // what was shown may be out of date
+    }
   };
   const markSeen = async () => {
     try { await api("/crew/skipper/signups/mark-seen", { method: "POST" }); await qc.invalidateQueries({ queryKey: ["/crew/skipper/signups"] }); onSeen(); } catch (e) { toastError(e); }
@@ -300,31 +373,33 @@ function Requests({ onSeen, boats }: { onSeen: () => void; boats: { id: number; 
             {shown.length === 0 && <Text c="dimmed">No requests yet. They appear here, with a badge in the menu, when sailors sign up for your boat.</Text>}
             {shown.map((r) => (
               <Card key={r.id} withBorder>
-                <Group justify="space-between" align="flex-start" wrap="nowrap">
+                <Group justify="space-between" align="flex-start">
                   <div>
                     <Group gap="xs">
                       <Text fw={700}>{r.name}</Text>
                       <Badge color={STATUS_COLOR[r.status]}>{r.status}</Badge>
                       {!r.seen && r.boat_id && <Badge color="red" variant="filled">new</Badge>}
+                      <CalledOffBadge off={r.called_off} />
                     </Group>
                     <Text size="sm">{r.boat ? `For ${r.boat}` : "Will crew on any boat"}{r.race ? `, ${r.race}` : ""}{r.role ? ` (${r.role})` : ""}</Text>
-                    <Text size="sm" c="dimmed">{[r.email, r.phone].filter(Boolean).join(" - ")}</Text>
+                    {r.called_off === "boat" && <Text size="sm">You have said {r.boat} is not sailing this. To take crew for it, tick it again on the {r.boat} tab.</Text>}
+                    <Text size="sm" c="dimmed" className="long-words">{[r.email, r.phone].filter(Boolean).join(" - ")}</Text>
                     {r.experience && <Text size="sm">Experience: {r.experience}</Text>}
                     {r.message && <Text size="sm">"{r.message}"</Text>}
                   </div>
                   {!r.boat_id && (
                     <Stack gap={4}>
-                      {boats.map((b) => (
-                        <Button key={b.id} size="compact-sm" color="green" disabled={r.status === "accepted"} onClick={() => respond(r.id, "accepted", b.id)}>
-                          {boats.length > 1 ? `Accept onto ${b.name}` : "Accept"}
+                      {boats.filter((b) => r.boat_ids.includes(b.id)).map((b) => (
+                        <Button key={b.id} size="compact-sm" color="green" disabled={r.status === "accepted"} onClick={() => respond(r, "accepted", b.id)}>
+                          {r.boat_ids.length > 1 ? `Accept onto ${b.name}` : "Accept"}
                         </Button>
                       ))}
                     </Stack>
                   )}
                   {r.boat_id && (
-                    <Group gap="xs" wrap="nowrap">
-                      <Button size="compact-sm" color="green" disabled={r.status === "accepted"} onClick={() => respond(r.id, "accepted")}>Accept</Button>
-                      <Button size="compact-sm" variant="default" disabled={r.status === "declined"} onClick={() => respond(r.id, "declined")}>Decline</Button>
+                    <Group gap="xs">
+                      <Button size="compact-sm" color="green" disabled={r.status === "accepted" || !!r.called_off} onClick={() => respond(r, "accepted")}>Accept</Button>
+                      <Button size="compact-sm" variant="default" disabled={r.status === "declined"} onClick={() => respond(r, "declined")}>Decline</Button>
                     </Group>
                   )}
                 </Group>
@@ -353,7 +428,7 @@ function SetupChecklist({ boat, goTo }: { boat: BoatRow; goTo: (section: "info" 
       <Text size="sm" c="dimmed" mb="xs">{steps.filter((s) => s.done).length} of {steps.length} done</Text>
       <Stack gap="sm">
         {steps.map((s, i) => (
-          <Group key={s.text} justify="space-between" wrap="nowrap">
+          <Group key={s.text} justify="space-between">
             <Text c={s.done ? "dimmed" : undefined}>{i + 1}. {s.text}</Text>
             {s.done ? <Badge color="green" style={{ flex: "none" }}>done</Badge>
               : <Button style={{ flex: "none" }} aria-label={`Do step ${i + 1}: ${s.text}`} onClick={() => goTo(s.section)}>Do this</Button>}
@@ -376,7 +451,7 @@ export default function SkipperHome() {
     setTimeout(() => document.getElementById(`${section}-${boatId}`)?.scrollIntoView({ behavior: "smooth" }), 50);
   };
   return (
-    <Stack>
+    <Stack className="crew-page">
       <Title order={2}>My boat's crew</Title>
       <Text c="dimmed" size="sm">You can change crew openings and contact details here. Your boat's name, rating and results are managed by the race committee.</Text>
       <Text c="dimmed" size="xs">{SKIPPER_NOTICE}</Text>
@@ -393,6 +468,7 @@ export default function SkipperHome() {
             {o.boats.map((b) => (
               <Tabs.Panel key={b.id} value={`boat-${b.id}`} pt="md">
                 <Stack>
+                  <UnsentNotices boat={b} />
                   <Title order={4}>Crew roster</Title>
                   <RosterView boat={b} />
                   <Title order={4} mt="md">Openings</Title>

@@ -1,4 +1,6 @@
 """Crew alerts: confirmed opt-in, one email per posting, nobody already signed up, never contact details."""
+from datetime import datetime, timedelta
+
 import pytest
 
 from crew import alerts
@@ -122,3 +124,23 @@ def test_honeypot_and_rate_limit(world, mail):
     assert not CrewAlert.objects.exists()
     codes = [call(c, "post", "/api/crew/alerts", {"email": f"p{i}@example.org"}).status_code for i in range(7)]
     assert codes[-1] == 429
+
+
+def test_alerts_start_again_only_from_the_mailbox(world, mail):
+    subscribe(boat_ids=[world["mine"].id])
+    call(client(), "post", "/api/crew/alerts/unsubscribe", {"email": "casey@example.org", "token": alerts.token_for("unsubscribe", "casey@example.org")})
+    mail.clear()
+    body = {"email": "casey@example.org", "name": "Someone Else", "frequency": "daily", "boat_ids": [world["mine"].id]}
+    assert call(client(), "post", "/api/crew/alerts", body).status_code == 200
+    assert [m[1] for m in mail] == ["Confirm crew alerts"] and "Someone Else" not in mail[0][2]
+    post_opening(world)
+    assert alerts.send_digests(datetime.now().replace(hour=9) + timedelta(days=8)) == 0 and len(mail) == 1
+    assert call(client(), "post", "/api/crew/alerts/confirm", {"email": "casey@example.org", "token": alerts.token_for("confirm", "casey@example.org")}).status_code == 200
+    assert CrewAlert.objects.get().name == "Casey"
+    post_opening(world, role="Bow")
+    assert len(mail) == 2 and "needs crew" in mail[1][1]
+
+
+def test_a_first_confirmation_repeats_nothing_from_the_form(world, mail):
+    call(client(), "post", "/api/crew/alerts", {"email": "new@example.org", "name": "Typed By Anyone", "boat_ids": []})
+    assert len(mail) == 1 and "Typed By Anyone" not in mail[0][2]

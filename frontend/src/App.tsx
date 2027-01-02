@@ -72,7 +72,7 @@ export default function App() {
               <Burgee height={36} />
               <span className="name">{site?.app_name ?? "Race Results"}</span>
             </Link>
-            <Anchor component={Link} to="/crew" size="sm" fw={pathname === "/crew" ? 700 : 500} underline="hover" style={user ? { whiteSpace: "nowrap" } : undefined}>Crew board</Anchor>
+            <Anchor component={Link} to="/crew" size="sm" fw={pathname === "/crew" ? 700 : 500} underline="hover" lh={1.2}>Crew board</Anchor>
             {user && !user.must_change_password && (
               <Group gap="md" visibleFrom="md" wrap="nowrap">
                 {links.map(([to, label]) => (
@@ -89,14 +89,15 @@ export default function App() {
               <>
                 <Menu>
                   <Menu.Target>
-                    <Button size="compact-sm" variant="light" hiddenFrom="md">Menu</Button>
+                    <Button size="compact-sm" variant="light" hiddenFrom="md" style={{ flex: "none" }}>Menu</Button>
                   </Menu.Target>
                   <Menu.Dropdown>
                     {links.map(([to, label]) => (
                       <Menu.Item key={to} component={Link} to={to}>{label}</Menu.Item>
                     ))}
-                    {!cognito && <Menu.Divider />}
+                    <Menu.Divider />
                     {!cognito && <Menu.Item component={Link} to="/change-password">Change password</Menu.Item>}
+                    <Menu.Item onClick={logout}>Log out</Menu.Item>
                   </Menu.Dropdown>
                 </Menu>
                 <Text size="sm" visibleFrom="sm" c="dimmed">{user.display_name || user.username}</Text>
@@ -104,7 +105,7 @@ export default function App() {
                   <Badge color="red" variant="filled" component={Link} to="/skipper" title="New crew requests">{user.unseen_requests}</Badge>
                 )}
                 {!cognito && <Button component={Link} to="/change-password" size="compact-sm" variant="subtle" visibleFrom="sm">Change password</Button>}
-                <Button size="compact-sm" style={{ flex: "none" }} variant="default" onClick={logout}>Log out</Button>
+                <Button size="compact-sm" style={{ flex: "none" }} variant="default" visibleFrom="md" onClick={logout}>Log out</Button>
               </>
             ) : (
               <Button component={Link} to="/login" size="compact-sm" variant="light">Sign in</Button>

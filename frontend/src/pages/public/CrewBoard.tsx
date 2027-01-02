@@ -1,16 +1,17 @@
 import { Alert, Anchor, Badge, Button, Card, Checkbox, Group, List, Modal, MultiSelect, Select, SegmentedControl, SimpleGrid, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
+import { CalledOff } from "../crew/CalledOff";
 import SeasonRaces from "../crew/SeasonRaces";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, useGet } from "../../api/client";
+import { api, ApiError, useGet } from "../../api/client";
 import { BOARD_NOTICE, SAILOR_ACK } from "../../lib/crewTerms";
 import { useAuth } from "../../auth";
 import { useSite } from "../../components/Brand";
 import { Query, toastError, toastOk } from "../../components/bits";
-import { STATUS_COLOR, type Board, type Options, type Posting, type SignupStatus } from "../../lib/crew";
+import { STATUS_COLOR, type Board, type Options, type Posting, type SignupSent, type SignupStatus } from "../../lib/crew";
 
-type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_id?: number; series_id?: number; label: string };
+type Target = { posting_id?: number; boat_id?: number; race_id?: number; event_id?: number; series_id?: number; label: string; posting?: Posting; season?: boolean };
 
 function AlertSignup() {
   const opts = useGet<Options>("/crew/options");
@@ -57,49 +58,128 @@ function AlertSignup() {
   );
 }
 
-function SignupModal({ target, onClose }: { target: Target; onClose: () => void }) {
+/** What happens next, in words that are true for this request. */
+export function sentMessage(sent: SignupSent, email: string, alertsOn: boolean): string {
+  if (!alertsOn) return "The skipper or race committee will see it when they sign in.";
+  if (sent.will_email) {
+    return `No skipper has an opening for this yet, or we have no way to email them. ${sent.committee_told ? "We have emailed the race committee. " : ""}`
+      + `Your offer is saved, and we'll email ${email} if an opening becomes available.`;
+  }
+  if (!sent.skipper_told) {
+    return `We could not email the skipper, but they will see your request when they sign in. ${sent.committee_told ? "We have emailed the race committee. " : ""}`
+      + `We'll email ${email} when a skipper answers.`;
+  }
+  // at most one email a week goes to a boat whose skipper has not signed in here yet
+  if (sent.told_earlier) return `We already emailed this boat this week about sailors who want to crew. They will see your request when they sign in. We'll email ${email} when a skipper answers.`;
+  return `We've emailed the skipper. We'll email ${email} when a skipper answers.`;
+}
+
+/** Boat, race with its date, and position: the same words before sending and on the receipt. */
+function Asked({ boat, race, role }: { boat: string; race: string; role: string }) {
+  return (
+    <div>
+      <Text><b>Boat:</b> {boat || "any boat"}</Text>
+      <Text><b>Race:</b> {race || (boat ? "any race this season" : "any race")}</Text>
+      {role && <Text><b>Position:</b> {role}</Text>}
+    </div>
+  );
+}
+
+const SEASON = "season";                                      // every race: picked, never what an empty box turns into
+type Typed = { name: string; email: string; phone: string; experience: string; message: string; website: string };
+
+/** `kept` holds what was typed while the page is open, so closing the form to look at the board again loses nothing. */
+export function SignupModal({ target: first, onClose, kept }: { target: Target; onClose: () => void; kept?: React.MutableRefObject<Typed | null> }) {
+  const [target, setTarget] = useState(first);               // moves on when the opening changed while the form was open
+  const [changed, setChanged] = useState(false);
+  const [gone, setGone] = useState(false);                   // the opening went while the form was open
   const { user } = useAuth();
   const opts = useGet<Options>("/crew/options");
   const qc = useQueryClient();
   const [boat, setBoat] = useState<string | null>(target.boat_id ? String(target.boat_id) : null);
   const seriesLocked = !!target.series_id;
-  const [race, setRace] = useState<string | null>(target.race_id ? `race-${target.race_id}` : target.event_id ? `event-${target.event_id}` : null);
+  const [race, setRace] = useState<string | null>(target.race_id ? `race-${target.race_id}` : target.event_id ? `event-${target.event_id}` : target.season ? SEASON : null);
   // Signed in: start with the name and email on the account (still editable).
   const myName = user && user.display_name !== user.email && user.display_name !== user.username ? user.display_name : "";
-  const [f, setF] = useState({ name: myName, email: user?.email ?? "", phone: "", experience: "", message: "", website: "" });
+  const [f, setF] = useState<Typed>(kept?.current ?? { name: myName, email: user?.email ?? "", phone: "", experience: "", message: "", website: "" });
+  useEffect(() => { if (kept) kept.current = f; }, [kept, f]);
   const [busy, setBusy] = useState(false);
   const [ack, setAck] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState("");
+  const [sent, setSent] = useState<SignupSent | null>(null);
+  const [error, setError] = useState<{ text: string } | null>(null);      // an object, so the same error twice is noticed twice
+  // The form is longer than a phone screen: bring the error, which sits by the button, into view and read it out.
+  const errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!error) return;
+    errorBox.current?.focus({ preventScroll: true });
+    errorBox.current?.scrollIntoView({ block: "center" });
+  }, [error]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.currentTarget.value });
   const locked = !!target.posting_id;
+  /** The opening is not what this form was showing. Show it as it is now and let the sailor decide; nothing is sent again by
+   *  itself. If it has gone, the same form offers the boat and race to choose from. */
+  const catchUp = async () => {
+    await qc.invalidateQueries({ queryKey: ["/crew/board"] });
+    const board = qc.getQueryState<Board>(["/crew/board"]);
+    const stale = board?.status === "error" || board?.fetchStatus === "paused";            // not loaded again: do not trust the old one
+    const on = stale ? undefined : board?.data?.boats.find((b) => b.postings.some((p) => p.id === target.posting_id));
+    const now = on?.postings.find((p) => p.id === target.posting_id);
+    setChanged(!!now);
+    setGone(!now);
+    setTarget(now ? { ...target, posting: now, race_id: now.race_id ?? undefined, event_id: now.event_id ?? undefined } : { label: target.label });
+    setRace(now?.race_id ? `race-${now.race_id}` : now?.event_id ? `event-${now.event_id}` : null);
+    return now ? " Look at what it is now, above. If that suits you, send your request again." : `${stale ? " The board could not be loaded again." : ""} Your details are still here. Choose what to ask for instead just above, or close this to see the board.`;
+  };
+  // A boat with no race means the whole season, which is a lot to ask for by accident: it has to be picked.
+  const undecided = !locked && !seriesLocked && !!boat && !race;
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (undecided || busy) return;                            // Enter in a field gets here too
     setBusy(true);
-    setError("");
+    setError(null);
     try {
       await api("/auth/csrf");
-      await api("/crew/signups", {
+      const result = await api<SignupSent>("/crew/signups", {
         method: "POST",
-        body: { ...f, posting_id: target.posting_id ?? null, boat_id: boat ? Number(boat) : null,
+        body: { ...f, posting_id: target.posting_id ?? null, posting_key: target.posting?.key ?? "", boat_id: boat ? Number(boat) : null,
           series_id: target.series_id ?? null, acknowledged: ack,
           race_id: race?.startsWith("race-") ? Number(race.slice(5)) : null, event_id: race?.startsWith("event-") ? Number(race.slice(6)) : null },
       });
-      setDone(true);
+      setSent(result);
+      if (kept) kept.current = null;
       await qc.invalidateQueries({ queryKey: ["/crew/board"] });
       await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });
     } catch (ex) {
-      setError(ex instanceof Error ? ex.message : "Could not send");
+      const gone = locked && ex instanceof ApiError && (ex.status === 404 || ex.code === "opening_changed" || ex.code === "opening_full");
+      setError({ text: (ex instanceof Error ? ex.message : "Could not send") + (gone ? await catchUp() : "") });
     } finally {
       setBusy(false);
     }
   };
+  const o = opts.data;
+  const raceName = race === SEASON ? "every race this season"
+    : race ? [...(o?.races ?? []).map((r) => ({ key: `race-${r.id}`, label: r.label })), ...(o?.events ?? []).map((e) => ({ key: `event-${e.id}`, label: e.label }))].find((r) => r.key === race)?.label ?? "the race above"
+    : "any race";
+  const scope = locked ? [target.label, target.posting?.race || "any race this season", target.posting?.role || "Crew"].join(", ")
+    : seriesLocked ? `${target.label}, every race in the series`
+    : `${boat ? o?.crew_boats.find((b) => String(b.id) === boat)?.name ?? target.label : "any boat"}, ${raceName}`;
+  const picker = !locked && !seriesLocked && (
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <Select label="Boat" description="Leave empty to offer to crew on any boat" clearable searchable value={boat} onChange={(x) => { setBoat(x); if (!x && race === SEASON) setRace(null); }}
+          data={(opts.data?.crew_boats ?? []).map((b) => ({ value: String(b.id), label: `${b.name} (${b.sail_number})` }))} />
+        <Select label="Race" description={boat ? "Pick one, or every race this season. You can say no to individual races later." : "Leave empty for any race"} clearable searchable value={race} onChange={setRace}
+          data={[...(boat ? [{ value: SEASON, label: "Every race this season" }] : []), { group: "Our races", items: (opts.data?.races ?? []).map((r) => ({ value: `race-${r.id}`, label: r.label })) },
+                 { group: "Other clubs' events", items: (opts.data?.events ?? []).map((e) => ({ value: `event-${e.id}`, label: e.label })) }]} />
+      </SimpleGrid>
+  );
   return (
-    <Modal opened onClose={onClose} title={`Crew sign-up: ${target.label}`} size="lg">
-      {done ? (
+    <Modal opened onClose={onClose} title={`Crew sign-up: ${target.label}`} size="lg" className="crew-page" closeButtonProps={{ "aria-label": "Close" }}>
+      {sent ? (
         <Stack>
           <Alert color="green" title="Request sent">
-            {opts.data?.alerts_enabled ? `We'll email ${f.email} when a skipper answers. ` : "The skipper or race committee will see it when they sign in. "}
+            <Asked boat={sent.boat ?? ""} race={sent.race ?? ""} role={sent.role ?? ""} />
+            <Text my="xs">You are not on the crew until a skipper accepts.</Text>
+            {sentMessage(sent, f.email, !!opts.data?.alerts_enabled)}{" "}
             {user ? "You can follow it under My sign-ups." : "To follow or withdraw it, sign in with that same email address and open My sign-ups."}
           </Alert>
           <Button onClick={onClose}>Done</Button>
@@ -107,17 +187,14 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
       ) : (
         <form onSubmit={submit}>
           <Stack>
-            {error && <Alert color="red">{error}</Alert>}
-            {seriesLocked && <Text size="sm">You'll be regular crew on {target.label} for the whole series. You can say no to individual races later.</Text>}
-            {!locked && !seriesLocked && (
-              <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                <Select label="Boat" description="Leave empty to offer to crew on any boat" clearable searchable value={boat} onChange={setBoat}
-                  data={(opts.data?.crew_boats ?? []).map((b) => ({ value: String(b.id), label: `${b.name} (${b.sail_number})` }))} />
-                <Select label="Race" description={boat ? "Leave empty to crew for the whole season. You can say no to individual races later." : "Leave empty for any race"} clearable searchable value={race} onChange={setRace}
-                  data={[{ group: "Our races", items: (opts.data?.races ?? []).map((r) => ({ value: `race-${r.id}`, label: r.label })) },
-                         { group: "Other clubs' events", items: (opts.data?.events ?? []).map((e) => ({ value: `event-${e.id}`, label: e.label })) }]} />
-              </SimpleGrid>
+            {target.posting && (
+              <Card withBorder padding="sm">
+                <Text fw={700}>{changed ? "This opening has changed. It is now" : "You are asking for"}</Text>
+                <Asked boat={target.label} race={target.posting.race} role={target.posting.role || "Crew"} />
+              </Card>
             )}
+            {seriesLocked && <Text size="sm">You'll be regular crew on {target.label} for the whole series. You can say no to individual races later.</Text>}
+            {!gone && picker}
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
               <TextInput label="Your name" required maxLength={80} value={f.name} onChange={set("name")} />
               <TextInput label="Email" type="email" required maxLength={254} value={f.email} onChange={set("email")} />
@@ -129,9 +206,12 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
             <div style={{ position: "absolute", left: "-9999px" }} aria-hidden="true">
               <label>Website<input tabIndex={-1} autoComplete="off" value={f.website} onChange={set("website")} /></label>
             </div>
-            <Text size="xs" c="dimmed">Your name, email and phone are shown only to that boat's skipper and the race committee, never on the public page.</Text>
+            <Text size="xs" c="dimmed">Your name, email and phone are shown only to {boat ? "that boat's skipper" : "skippers with an opening for what you offer"} and the race committee, never on the public page.</Text>
             <Checkbox required checked={ack} onChange={(e) => setAck(e.currentTarget.checked)} label={SAILOR_ACK} />
-            <Button type="submit" loading={busy}>Send request</Button>
+            {gone && picker}
+            <Text data-scope aria-live="polite">{undecided ? "Choose a race, or every race this season, before sending." : <>You are asking for: <b>{scope}</b></>}</Text>
+            {error && <Alert ref={errorBox} tabIndex={-1} color="red" title="Not sent">{error.text}</Alert>}
+            <Button type="submit" loading={busy} disabled={undecided}>{changed ? "Ask for this opening instead" : "Send request"}</Button>
           </Stack>
         </form>
       )}
@@ -143,14 +223,14 @@ function SignupModal({ target, onClose }: { target: Target; onClose: () => void 
 function MyRequests() {
   const q = useGet<SignupStatus[]>("/crew/my/signups");
   const qc = useQueryClient();
-  const withdraw = async (id: number) => {
+  const withdraw = async ({ id, rev }: SignupStatus) => {
     if (!window.confirm("Withdraw this sign-up? If you were accepted, your place opens to others.")) return;
     try {
-      await api(`/crew/my/signups/${id}/withdraw`, { method: "POST" });
+      await api(`/crew/my/signups/${id}/withdraw?rev=${rev ?? ""}`, { method: "POST" });
       toastOk("Request withdrawn");
-      await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });
-      await qc.invalidateQueries({ queryKey: ["/crew/board"] });
     } catch (e) { toastError(e); }
+    await qc.invalidateQueries({ queryKey: ["/crew/my/signups"] });            // after a refusal too: the page was out of date
+    await qc.invalidateQueries({ queryKey: ["/crew/board"] });
   };
   const rows = (q.data ?? []).filter((s) => s.status !== "withdrawn");
   if (!rows.length) return null;
@@ -159,18 +239,19 @@ function MyRequests() {
       <Title order={4} mb="xs">Your requests</Title>
       <Stack gap="xs">
         {rows.map((s) => (
-          <Group key={s.id} justify="space-between" wrap="nowrap" align="flex-start">
+          <Group key={s.id} justify="space-between" align="flex-start">
             <div>
               <Group gap="xs">
                 <Text fw={600}>{s.boat || "Any boat"}{s.race ? `, ${s.race}` : ""}</Text>
                 <Badge color={STATUS_COLOR[s.status]}>{s.status}</Badge>
               </Group>
+              {s.status !== "declined" && <CalledOff off={s.called_off} boat={s.boat} />}
               {s.skipper_contact && (
                 <Text size="sm">Skipper: {[s.skipper_contact.name, s.skipper_contact.email, s.skipper_contact.phone, s.skipper_contact.note].filter(Boolean).join(" - ")}</Text>
               )}
-              {s.status === "accepted" && s.boat && !s.race_id && !s.event_id && <SeasonRaces signupId={s.id} boat={s.boat} />}
+              {s.status === "accepted" && s.boat && !s.race_id && !s.event_id && <SeasonRaces signupId={s.id} rev={s.rev} boat={s.boat} />}
             </div>
-            <Button size="compact-sm" style={{ flex: "none" }} variant="light" color="red" onClick={() => withdraw(s.id)}>Withdraw</Button>
+            <Button size="compact-sm" style={{ flex: "none" }} variant="light" color="red" onClick={() => withdraw(s)}>Withdraw</Button>
           </Group>
         ))}
       </Stack>
@@ -190,7 +271,7 @@ function PostingRow({ p, onJoin }: { p: Posting; onJoin: () => void }) {
   const l = p.race ? splitLabel(p.race) : null;
   const title = l ? [l.what, l.when].filter(Boolean).join(" · ") || l.series : "Any race";
   return (
-    <Group justify="space-between" wrap="nowrap" align="center" gap="xs">
+    <Group justify="space-between" align="center" gap="xs">
       <div style={{ minWidth: 0 }}>
         <Text size="sm" fw={500}>{title}</Text>
         <Text size="xs" c="dimmed">
@@ -223,7 +304,7 @@ function PostingGroups({ postings, onJoin, onJoinSeries }: { postings: Posting[]
         const spots = Math.max(...g.items.map((p) => p.spots));
         return (
           <div key={g.key}>
-            <Group justify="space-between" wrap="nowrap" gap="xs" onClick={() => setOpen({ ...open, [g.key]: !shown })} style={{ cursor: "pointer" }}>
+            <Group justify="space-between" gap="xs" onClick={() => setOpen({ ...open, [g.key]: !shown })} style={{ cursor: "pointer" }}>
               <div style={{ minWidth: 0 }}>
                 <Text size="sm" fw={600}>{g.series || "Any race"}</Text>
                 <Text size="xs" c="dimmed">{g.items.length} race{g.items.length === 1 ? "" : "s"} · up to {spots} spot{spots === 1 ? "" : "s"}</Text>
@@ -284,11 +365,13 @@ function HowItWorks() {
 export default function CrewBoard() {
   const board = useGet<Board>("/crew/board");
   const { user } = useAuth();
+  const emails = useGet<Options>("/crew/options").data?.alerts_enabled;
   const cognito = useSite().data?.auth_mode === "cognito";
   const [target, setTarget] = useState<Target | null>(null);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const kept = useRef<Typed | null>(null);
   return (
-    <Stack>
+    <Stack className="crew-page">
       <div>
         <Title order={2}>Crew board</Title>
         <Text>Find a boat to sail on, or find crew for your own boat.</Text>
@@ -296,7 +379,7 @@ export default function CrewBoard() {
       <HowItWorks />
       <Group gap="xs">
           <Button onClick={() => setTarget({ label: "any boat or race" })}>Offer to crew on any boat</Button>
-          <Button variant="light" onClick={() => setAlertsOpen((o) => !o)}>{alertsOpen ? "Hide email alerts" : "Email me openings"}</Button>
+          {emails && <Button variant="light" onClick={() => setAlertsOpen((o) => !o)}>{alertsOpen ? "Hide email alerts" : "Email me openings"}</Button>}
           {user && <Button component={Link} to="/crew/my" variant="light">My sign-ups</Button>}
           {!user && !cognito && <Button component={Link} to="/crew/join" variant="default">Skipper or crew account</Button>}
           {!user && cognito && <Button component={Link} to="/login" variant="default">Sign in</Button>}
@@ -312,13 +395,13 @@ export default function CrewBoard() {
             <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
               {b.boats.map((boat) => (
                 <Card key={boat.boat_id} withBorder>
-                  <Anchor component={Link} to={`/boats/${boat.boat_id}`} fw={700}>{boat.name}</Anchor>
+                  <Anchor component={Link} to={`/boats/${boat.boat_id}`} fw={700} className="boat-link">{boat.name}</Anchor>
                   <Text size="xs" c="dimmed" mb={4}>{[boat.sail_number, boat.design, boat.fleet].filter(Boolean).join(" · ")}</Text>
                   {boat.notes && <Text size="sm" mb="xs" lineClamp={3}>{boat.notes}</Text>}
                   <PostingGroups postings={boat.postings}
                     onJoinSeries={(sid, name) => setTarget({ boat_id: boat.boat_id, series_id: sid, label: `${boat.name}, ${name}` })}
-                    onJoin={(p) => setTarget({ posting_id: p.id, boat_id: boat.boat_id, race_id: p.race_id ?? undefined, event_id: p.event_id ?? undefined, label: boat.name })} />
-                  <Button mt="sm" size="compact-sm" variant="light" onClick={() => setTarget({ boat_id: boat.boat_id, label: boat.name })}>
+                    onJoin={(p) => setTarget({ posting: p, posting_id: p.id, boat_id: boat.boat_id, race_id: p.race_id ?? undefined, event_id: p.event_id ?? undefined, label: boat.name })} />
+                  <Button mt="sm" size="compact-sm" variant="light" onClick={() => setTarget({ boat_id: boat.boat_id, season: true, label: boat.name })}>
                     Ask to crew all season
                   </Button>
                 </Card>
@@ -344,7 +427,7 @@ export default function CrewBoard() {
           </>
         )}
       </Query>
-      {target && <SignupModal target={target} onClose={() => setTarget(null)} />}
+      {target && <SignupModal target={target} kept={kept} onClose={() => setTarget(null)} />}
     </Stack>
   );
 }

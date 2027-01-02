@@ -72,6 +72,7 @@ class BoatEvent(models.Model):
     """The boat's skipper says it is entering this outside event."""
     boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="entered_events")
     event = models.ForeignKey(OutsideEvent, on_delete=models.CASCADE, related_name="boats")
+    entered = models.BooleanField(default=True)            # False: the skipper pulled out, so nothing recruits for it
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["boat", "event"], name="one_entry_per_boat_event")]
@@ -90,6 +91,11 @@ class CrewPosting(models.Model):
     experience = models.CharField(max_length=120, blank=True)
     notes = models.CharField(max_length=500, blank=True)
     is_open = models.BooleanField(default=True)
+    # what the skipper decided, which the hourly job must leave alone
+    closed_by_skipper = models.BooleanField(default=False)
+    own_spots = models.BooleanField(default=False, help_text="The skipper set the number on an automatic opening")
+    own_notes = models.BooleanField(default=False, help_text="The skipper wrote the notes on an automatic opening")
+    removed = models.BooleanField(default=False, help_text="Deleted by the skipper: kept so its sign-ups are not lost")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -109,7 +115,7 @@ class CrewSignup(models.Model):
         DECLINED = "declined"
         WITHDRAWN = "withdrawn"
 
-    posting = models.ForeignKey(CrewPosting, null=True, blank=True, on_delete=models.CASCADE, related_name="signups")
+    posting = models.ForeignKey(CrewPosting, null=True, blank=True, on_delete=models.SET_NULL, related_name="signups")
     boat = models.ForeignKey("boats.Boat", null=True, blank=True, on_delete=models.CASCADE, related_name="crew_signups")
     race = models.ForeignKey("racing.Race", null=True, blank=True, on_delete=models.CASCADE, related_name="crew_signups")
     event = models.ForeignKey("crew.OutsideEvent", null=True, blank=True, on_delete=models.CASCADE,
@@ -126,6 +132,9 @@ class CrewSignup(models.Model):
     message = models.CharField(max_length=500, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     seen_by_skipper = models.BooleanField(default=False)
+    wants_opening = models.BooleanField(default=False)              # no skipper could be told: email them about an opening, once
+    left_boats = models.JSONField(default=list, blank=True)         # ids of boats they stepped off: this offer is not for those
+    skipper_emailed_at = models.DateTimeField(null=True, blank=True)    # when an email about it was accepted for sending
     accepted_at = models.DateTimeField(null=True, blank=True)       # when the skipper said yes
     acknowledged_at = models.DateTimeField(null=True, blank=True)   # when the sailor agreed to the crew-board terms
     token_hash = models.CharField(max_length=64, blank=True)        # lets a no-account sailor check/withdraw
@@ -201,6 +210,22 @@ class CrewAlertSent(models.Model):
         constraints = [models.UniqueConstraint(fields=["alert", "posting"], name="one_alert_per_posting")]
 
 
+class UnsentNotice(models.Model):
+    """A "not racing" or "racing after all" email that could not be sent, one row per sailor and race or event, so the
+    skipper can try again for those sailors only. Deleted once sent, or when the boat changes its mind."""
+    boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="unsent_notices")
+    signup = models.ForeignKey(CrewSignup, on_delete=models.CASCADE, related_name="+")
+    race = models.ForeignKey("racing.Race", null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    event = models.ForeignKey(OutsideEvent, null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    racing = models.BooleanField()
+    note = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(race__isnull=False) ^ models.Q(event__isnull=False),
+                                              name="notice_has_one_target")]
+
+
 class CrewTargetSize(models.Model):
     """One race or event where the boat takes a different number aboard than usual (more crew when it is windy)."""
     boat = models.ForeignKey("boats.Boat", on_delete=models.CASCADE, related_name="size_overrides")
@@ -245,6 +270,7 @@ class CrewRaceStatus(models.Model):
         CREW = "crew"
         TIMEOUT = "timeout"
         ASKED = "asked"
+        WANTS = "wants"                                    # out, and would sail after all, but the place has been filled
 
     signup = models.ForeignKey(CrewSignup, on_delete=models.CASCADE, related_name="race_statuses")
     race = models.ForeignKey("racing.Race", null=True, blank=True, on_delete=models.CASCADE,

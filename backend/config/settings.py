@@ -73,6 +73,7 @@ MEMBER_PROFILE_URL = parse_https_url(os.environ.get("MEMBER_PROFILE_URL", ""), "
 CREW_MAIL_FROM = os.environ.get("CREW_MAIL_FROM", "").strip()
 CREW_MAIL_REGION = os.environ.get("CREW_MAIL_REGION", "us-west-2").strip()
 CREW_MAIL_REPLY_TO = os.environ.get("CREW_MAIL_REPLY_TO", "").strip()
+CREW_COMMITTEE_EMAIL = os.environ.get("CREW_COMMITTEE_EMAIL", "").strip()     # told when an offer to crew reaches no skipper
 CLUB_NAME = os.environ.get("CLUB_NAME", "Your Yacht Club")
 CLUB_SHORT_NAME = os.environ.get("CLUB_SHORT_NAME", "") or CLUB_NAME
 CLUB_TAGLINE = os.environ.get("CLUB_TAGLINE", "")
